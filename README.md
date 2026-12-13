@@ -113,6 +113,18 @@ Conecte servidores **Model Context Protocol** e o agente usa as ferramentas dele
 ]
 ```
 
+### Navegador (controlar sites pelo agente)
+
+O pacote `mcp-navegador/` é um servidor MCP que controla um Chrome por depuração remota. Ele abre uma instância **separada**, com perfil próprio, então não usa suas sessões. Ferramentas: `navegar`, `snapshot`, `clicar`, `clicar_xy`, `digitar`, `tecla` (com `ctrl+`, `cmd+`, `shift+`), `rolar`, `arrastar` e `ler`.
+
+```jsonc
+"mangaba.mcpServers": [
+  { "name": "navegador", "command": "node", "args": ["/caminho/para/mangaba-vscode/mcp-navegador/server.mjs"] }
+]
+```
+
+Requer o Google Chrome instalado. Para outro caminho, defina `MGB_CHROME`; a porta padrão é `MGB_PORTA=9333`. Teste: `npm run test:navegador`.
+
 ---
 
 ## Comandos e atalhos
