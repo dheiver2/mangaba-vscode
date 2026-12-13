@@ -2,6 +2,7 @@ import * as vscode from 'vscode'
 import { CodeIndex } from './rag'
 import { AgentRunner } from './agent'
 import { McpManager } from './mcp'
+import { runClaude } from './claude'
 import * as zlib from 'zlib'
 import * as path from 'path'
 import { stripFences, langFromExt, pdfStreamToText, redactSecrets, isInsecureUrl } from './pure'
@@ -40,8 +41,9 @@ function cfg() {
     baseUrl:          ((c.get<string>('baseUrl') || '').trim() || DEFAULT_BASE_URL).replace(/\/+$/, ''),
     model:            c.get<string>('model') || 'mangaba-titan',
     apiKey:           c.get<string>('apiKey') || '',
-    temperature:      c.get<number>('temperature') ?? 0.7,
     maxTokens:        c.get<number>('maxTokens') ?? 4096,
+    claudePath:       (c.get<string>('claudePath') || '').trim(),
+    maxContextTokens: c.get<number>('maxContextTokens') ?? 0,
     includeActiveFile: c.get<boolean>('includeActiveFile') ?? true,
     maxContextChars:  c.get<number>('maxContextChars') ?? 6000,
     reviewBeforeApply: c.get<boolean>('reviewBeforeApply') ?? true,
@@ -70,26 +72,30 @@ function currentModel(ctx: vscode.ExtensionContext): string {
   return ctx.globalState.get<string>('mangaba.model') || cfg().model
 }
 
-/** Chamada não-streaming ao modelo. Retorna o conteúdo (ou null). */
+/** Opções do Claude Code (motor único) apontado ao Mangaba Router. */
+function claudeOpts(model: string, extra: { maxOutputTokens?: number; signal?: AbortSignal; onDelta?: (t: string) => void } = {}) {
+  const c = cfg()
+  return {
+    routerUrl: c.baseUrl, apiKey: secretApiKey || c.apiKey, model,
+    claudePath: c.claudePath, cwd: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+    maxOutputTokens: c.maxTokens, maxContextTokens: c.maxContextTokens || undefined, ...extra,
+  }
+}
+
+/** Chamada não-streaming via Claude Code. Retorna o conteúdo (ou null). */
 export async function chatOnce(
   ctx: vscode.ExtensionContext,
   messages: Array<{ role: string; content: string | ContentPart[] }>,
-  temperature = 0.2,
+  _temperature = 0.2,
 ): Promise<string | null> {
-  const c = cfg()
-  if (!c.baseUrl) return null
   try {
-    const res = await fetch(`${c.baseUrl}/chat/completions`, {
-      method: 'POST', headers: authHeaders(c),
-      body: JSON.stringify({ model: currentModel(ctx), messages, temperature, max_tokens: c.maxTokens, stream: false }),
-    })
-    if (!res.ok) return null
-    const d = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> }
-    return d.choices?.[0]?.message?.content ?? null
-  } catch {
+    return await runClaude(messages as Parameters<typeof runClaude>[0], claudeOpts(currentModel(ctx)))
+  } catch (e) {
+    lastClaudeError = (e as Error)?.message || String(e)
     return null
   }
 }
+let lastClaudeError = ''
 
 interface SavedConv { id: string; title: string; messages: Msg[]; ts: number }
 
@@ -417,7 +423,7 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
           { role: 'system', content: `Fix the ${lang} code. Reply ONLY with the fixed code, with no explanations and no markdown fences.` },
           { role: 'user', content: `Errors to fix:\n${problems}\n\nCode:\n${code}` },
         ])
-        if (!out) { vscode.window.showErrorMessage('Mangaba: failed to fix.'); return }
+        if (!out) { vscode.window.showErrorMessage(`Mangaba: failed to fix. ${lastClaudeError}`); return }
         await this.reviewReplace(ed.document, target, stripFences(out), (ed.document.uri.path.split('/').pop() || 'file') + ' — fix')
       },
     )
@@ -443,17 +449,7 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
       'Return the whole file (not just the snippet). Write nothing outside the blocks.'
     const user = `Task: ${instruction}\n\n${parts.join('\n\n')}`
     try {
-      const res = await fetch(`${c.baseUrl}/chat/completions`, {
-        method: 'POST', headers: authHeaders(c),
-        body: JSON.stringify({
-          model: currentModel(this.ctx),
-          messages: [{ role: 'system', content: sys }, { role: 'user', content: user }],
-          temperature: 0.2, max_tokens: c.maxTokens, stream: false,
-        }),
-      })
-      if (!res.ok) return []
-      const d = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> }
-      const text = d.choices?.[0]?.message?.content ?? ''
+      const text = (await chatOnce(this.ctx, [{ role: 'system', content: sys }, { role: 'user', content: user }])) ?? ''
       const out: Array<{ path: string; content: string }> = []
       const re = /<<<FILE:\s*(.+?)>>>\s*\n([\s\S]*?)<<<END>>>/g
       let mm: RegExpExecArray | null
@@ -676,42 +672,11 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
     this.abort = new AbortController()
 
     try {
-      const res = await fetch(`${c.baseUrl}/chat/completions`, {
-        method: 'POST', headers: authHeaders(c),
-        body: JSON.stringify({
-          model: this.model(), messages: await this.withContext(history),
-          temperature: c.temperature, max_tokens: c.maxTokens, stream: true,
-        }),
+      const messages = (await this.withContext(history)) as Parameters<typeof runClaude>[0]
+      await runClaude(messages, claudeOpts(this.model(), {
         signal: this.abort.signal,
-      })
-
-      if (!res.ok || !res.body) {
-        const detail = await res.text().catch(() => '')
-        wv.postMessage({ type: 'error', error: `HTTP ${res.status} ${detail.slice(0, 160)}` })
-        return
-      }
-
-      const reader = res.body.getReader()
-      const dec = new TextDecoder()
-      let buf = ''
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buf += dec.decode(value, { stream: true })
-        const lines = buf.split('\n')
-        buf = lines.pop() ?? ''
-        for (const raw of lines) {
-          const line = raw.trim()
-          if (!line.startsWith('data:')) continue
-          const data = line.slice(5).trim()
-          if (data === '[DONE]') { wv.postMessage({ type: 'done' }); return }
-          try {
-            const json = JSON.parse(data)
-            const tok = json?.choices?.[0]?.delta?.content
-            if (tok) wv.postMessage({ type: 'delta', token: tok })
-          } catch { /* partial */ }
-        }
-      }
+        onDelta: (token) => wv.postMessage({ type: 'delta', token }),
+      }))
       wv.postMessage({ type: 'done' })
     } catch (e) {
       const err = e as { name?: string; message?: string; cause?: { code?: string } }
@@ -719,7 +684,7 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
       const code = err?.cause?.code || ''
       const offline = /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|fetch failed/i.test(code + ' ' + (err?.message || ''))
       const msg = offline
-        ? `Mangaba server unavailable — could not connect to ${c.baseUrl}. Check that the server is up.`
+        ? `Mangaba Router unavailable — Claude Code could not reach ${c.baseUrl}. Check your connection.`
         : (err?.message ?? String(e))
       wv.postMessage({ type: 'error', error: msg })
     }
@@ -821,18 +786,10 @@ class MangabaInline implements vscode.InlineCompletionItemProvider {
     const controller = new AbortController()
     const sub = token.onCancellationRequested(() => controller.abort())
     try {
-      const res = await fetch(`${c.baseUrl}/chat/completions`, {
-        method: 'POST', headers: authHeaders(c),
-        body: JSON.stringify({
-          model: currentModel(this.ctx),
-          messages: [{ role: 'system', content: sys }, { role: 'user', content: user }],
-          temperature: 0.1, max_tokens: 128, stream: false,
-        }),
-        signal: controller.signal,
-      })
-      if (!res.ok) return
-      const d = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> }
-      let text = d.choices?.[0]?.message?.content ?? ''
+      let text = await runClaude(
+        [{ role: 'system', content: sys }, { role: 'user', content: user }],
+        claudeOpts(currentModel(this.ctx), { maxOutputTokens: 128, signal: controller.signal }),
+      )
       text = text.replace(/^\s*```[a-zA-Z0-9_-]*\n?/, '').replace(/\n?```\s*$/, '')
       if (!text.trim() || token.isCancellationRequested) return
       return [new vscode.InlineCompletionItem(text, new vscode.Range(position, position))]
@@ -1047,7 +1004,7 @@ export function activate(ctx: vscode.ExtensionContext) {
             { role: 'system', content: `You write automated tests in ${lang}. Reply ONLY with the test code, with no explanations and no markdown fences.` },
             { role: 'user', content: `Gere testes para:\n${code}` },
           ])
-          if (!out) { vscode.window.showErrorMessage('Mangaba: failed to generate tests.'); return }
+          if (!out) { vscode.window.showErrorMessage(`Mangaba: failed to generate tests. ${lastClaudeError}`); return }
           const doc = await vscode.workspace.openTextDocument({ content: stripFences(out), language: lang })
           await vscode.window.showTextDocument(doc, vscode.ViewColumn.Beside)
         },
@@ -1070,7 +1027,7 @@ export function activate(ctx: vscode.ExtensionContext) {
             { role: 'system', content: 'Generate ONE concise commit message (Conventional Commits, imperative mood, in English). Reply with the message only, no quotes or explanation.' },
             { role: 'user', content: diff.slice(0, cfg().maxContextChars) },
           ], 0.3)
-          if (!out) { vscode.window.showErrorMessage('Mangaba: failed to generate the message.'); return }
+          if (!out) { vscode.window.showErrorMessage(`Mangaba: failed to generate the message. ${lastClaudeError}`); return }
           repo.inputBox.value = out.trim().replace(/^["'`]+|["'`]+$/g, '')
           vscode.commands.executeCommand('workbench.view.scm')
         },

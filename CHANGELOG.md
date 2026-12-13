@@ -2,6 +2,10 @@
 
 Todas as mudanças relevantes da extensão **Mangaba AI para VS Code**.
 
+## 0.13.0
+- **Claude Code como motor único**: chat, agente, completions inline, testes e mensagem de commit passam pelo CLI `claude`, apontado ao Mangaba Router com a chave do usuário (SecretStorage). Sem ferramentas, settings, MCP ou sessões do usuário no processo; `ANTHROPIC_API_KEY` local é removida do ambiente.
+- Novas opções `mangaba.claudePath` e `mangaba.maxContextTokens`; `mangaba.temperature` removida (o Claude Code não a expõe).
+
 ## [0.12.0]
 - **Mangaba Router como servidor padrão** (`https://mangabarouter.store/v1`): o seletor do chat lista os modelos do router.
 - **`mangaba-titan` como modelo inicial**; a lista de modelos nas configurações traz `mangaba-auto`, `mangaba-titan`, `mangaba-coder`, `mangaba-agente`, `mangaba-agente-rapido`, `mangaba-agente-hibrido`, `mangaba-bolt` e `mangaba-vl`.

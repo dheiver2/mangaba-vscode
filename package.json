@@ -2,7 +2,7 @@
   "name": "mangaba-ai",
   "displayName": "Mangaba AI",
   "description": "The sovereign Brazilian AI copilot: chat, autonomous agent, code editing, attachments (PDF/image) and RAG — works out of the box or 100% on your own infrastructure (OpenAI-compatible).",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "publisher": "mangaba-ai",
   "icon": "media/icon-128.png",
   "license": "MIT",
@@ -222,7 +222,7 @@
         "mangaba.baseUrl": {
           "type": "string",
           "default": "https://router.mangaba.ia.br/v1",
-          "markdownDescription": "**OpenAI-compatible** endpoint of the Mangaba Router (root ending in `/v1`). It already points to the router; replace it with **your own** if you prefer.",
+          "markdownDescription": "Mangaba Router root (ending in `/v1`). The extension runs **Claude Code** (`claude` CLI) behind the scenes, pointed at this router with your router key (`mr-…`). Set the key with *Mangaba AI: Set API Key (secure)*.",
           "order": 1
         },
         "mangaba.model": {
@@ -258,25 +258,31 @@
           "markdownDescription": "**Deprecated** — use the command *Mangaba AI: Set API Key (secure)*, which stores the key encrypted in the system. This field exists only for migration.",
           "order": 3
         },
+        "mangaba.claudePath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Path to the **Claude Code** executable (`claude`). Empty = auto-detect (Homebrew, `~/.local/bin`, PATH). Install with `npm i -g @anthropic-ai/claude-code`.",
+          "order": 3
+        },
+        "mangaba.maxContextTokens": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "markdownDescription": "Context window Claude Code should assume for the router model (`CLAUDE_CODE_MAX_CONTEXT_TOKENS`). 0 = Claude Code default.",
+          "order": 3
+        },
         "mangaba.redactSecrets": {
           "type": "boolean",
           "default": true,
           "markdownDescription": "**Redacts secrets** (API keys, tokens, passwords, private keys) from the context and attachments before sending to the model.",
           "order": 12
         },
-        "mangaba.temperature": {
-          "type": "number",
-          "default": 0.7,
-          "minimum": 0,
-          "maximum": 2,
-          "markdownDescription": "Sampling temperature (0 = deterministic, 2 = creative).",
-          "order": 4
-        },
         "mangaba.maxTokens": {
           "type": "number",
           "default": 4096,
           "minimum": 1,
-          "markdownDescription": "Maximum tokens in the response.",
+          "markdownDescription": "Maximum output tokens per Claude Code reply (`CLAUDE_CODE_MAX_OUTPUT_TOKENS`).",
           "order": 5
         },
         "mangaba.includeActiveFile": {
