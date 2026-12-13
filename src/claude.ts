@@ -46,6 +46,11 @@ export interface AgentMode {
   onMaxTurns?: () => void
   snapshotFile?: string        // JSONL do hook de snapshot (para desfazer)
   hookCommand?: string         // comando que roda resources/snapshot-hook.cjs
+  /** Sandbox do SO para o Bash (Seatbelt/bubblewrap): escrita só no workspace, rede só nos domínios listados. */
+  sandbox?: { allowedDomains: string[] }
+  /** Sem eventos por este tempo = comando travado: encerra só o que começou depois do último evento. */
+  stallMs?: number
+  onStall?: (killed: string[]) => void
   onTool?: (name: string, input: Record<string, unknown>) => void
 }
 
@@ -72,7 +77,6 @@ export function safeBash(templatesDir?: string): string[] {
     'mkdir', 'ls', 'pwd', 'lsof -i',
   ]
   const out = cmds.map((c) => `Bash(${c}:*)`)
-  if (templatesDir) out.push(`Bash(cp -R ${templatesDir}:*)`, `Bash(cp -R "${templatesDir}:*)`)
   return out
 }
 
@@ -93,12 +97,60 @@ export function agentArgs(a: AgentMode): string[] {
   if (commands !== 'none') args.push('--disallowedTools', ...BASH_DENY)
   for (const d of a.addDirs ?? []) args.push('--add-dir', d)
   if (a.resume) args.push('--resume', a.resume)
+  const settings: Record<string, unknown> = {}
   if (a.hookCommand) {
-    args.push('--settings', JSON.stringify({
-      hooks: { PreToolUse: [{ matcher: 'Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: a.hookCommand, timeout: 10 }] }] },
-    }))
+    settings.hooks = { PreToolUse: [{ matcher: 'Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: a.hookCommand, timeout: 10 }] }] }
   }
+  if (a.sandbox && commands !== 'none') {
+    settings.sandbox = {
+      enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
+      network: { allowedDomains: a.sandbox.allowedDomains, allowLocalBinding: true },
+    }
+  }
+  if (Object.keys(settings).length) args.push('--settings', JSON.stringify(settings))
   return args
+}
+
+/** Domínios liberados no sandbox por padrão: registros de pacotes e GitHub. */
+export const SANDBOX_DOMAINS = [
+  'registry.npmjs.org', 'registry.yarnpkg.com', 'registry.npmmirror.com',
+  'pypi.org', 'files.pythonhosted.org',
+  'proxy.golang.org', 'sum.golang.org', 'crates.io', 'index.crates.io', 'static.crates.io',
+  'github.com', 'codeload.github.com', 'objects.githubusercontent.com', 'raw.githubusercontent.com',
+  'nodejs.org', 'api.nuget.org',
+]
+
+/** Sandbox do SO disponível no Claude Code (Seatbelt no macOS, bubblewrap no Linux). */
+export const sandboxSupported = () => process.platform === 'darwin' || process.platform === 'linux'
+
+/** Descendentes de um processo: pid, idade (s) e comando (macOS/Linux). */
+export function descendants(root: number, psOut: string): Array<{ pid: number; age: number; cmd: string }> {
+  const rows = psOut.split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(l)).filter(Boolean)
+    .map((m) => ({ pid: +m![1], ppid: +m![2], age: etimeToSec(m![3]), cmd: m![4] }))
+  const kids = new Map<number, typeof rows>()
+  for (const r of rows) { const a = kids.get(r.ppid) || []; a.push(r); kids.set(r.ppid, a) }
+  const out: Array<{ pid: number; age: number; cmd: string }> = []
+  const walk = (p: number) => { for (const k of kids.get(p) || []) { out.push({ pid: k.pid, age: k.age, cmd: k.cmd }); walk(k.pid) } }
+  walk(root)
+  return out
+}
+/** "[[dd-]hh:]mm:ss" → segundos. */
+export function etimeToSec(e: string): number {
+  const [d, rest] = e.includes('-') ? e.split('-') : ['0', e]
+  const p = rest.split(':').map(Number)
+  while (p.length < 3) p.unshift(0)
+  return +d * 86400 + p[0] * 3600 + p[1] * 60 + p[2]
+}
+/** O que o vigia pode encerrar: comandos recentes, nunca o navegador/MCP. */
+export const TEST_RUNNER = /(^|\s|\/)(node(\s+--?\S+)*\s+--test\b|vitest|jest|pytest|mocha)\b/
+export function stuckProcesses(list: Array<{ pid: number; age: number; cmd: string }>, idleSec: number, testMaxSec = 300) {
+  const safe = (p: { cmd: string }) => !/mcp-navegador|Google Chrome|chrome|snapshot-hook/i.test(p.cmd)
+  const victims = new Set<number>()
+  // 1) agente parado: o que começou depois do último evento
+  for (const p of list) if (idleSec > 0 && p.age <= idleSec + 5 && safe(p)) victims.add(p.pid)
+  // 2) executor de testes vivo há demais (inclusive em segundo plano): servidor que nunca fecha
+  for (const p of list) if (p.age > testMaxSec && TEST_RUNNER.test(p.cmd) && safe(p)) victims.add(p.pid)
+  return list.filter((p) => victims.has(p.pid))
 }
 
 /** Raiz Anthropic do router: o Claude Code acrescenta /v1/messages sozinho. */
@@ -215,6 +267,20 @@ export function claudeEnv(o: ClaudeOpts): NodeJS.ProcessEnv {
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     DISABLE_AUTOUPDATER: '1',
   })
+  if (o.agent) {
+    // Comando travado (ex.: teste que não fecha o servidor) não pode segurar o agente por 10 min.
+    env.BASH_DEFAULT_TIMEOUT_MS = '180000'
+    env.BASH_MAX_TIMEOUT_MS = '300000'
+    // Poucas ferramentas MCP (navegador, templates): carregar todas já, sem busca sob demanda.
+    env.ENABLE_TOOL_SEARCH = 'false'
+  }
+  if (o.agent?.sandbox && o.cwd) {
+    const cache = path.join(o.cwd, 'node_modules', '.cache')
+    env.npm_config_cache = path.join(cache, 'npm')
+    env.npm_config_update_notifier = 'false'
+    env.YARN_CACHE_FOLDER = path.join(cache, 'yarn')
+    env.PIP_CACHE_DIR = path.join(cache, 'pip')
+  }
   if (o.maxOutputTokens) env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(o.maxOutputTokens)
   if (o.maxContextTokens) env.CLAUDE_CODE_MAX_CONTEXT_TOKENS = String(o.maxContextTokens)
   return env
@@ -253,18 +319,45 @@ export function runClaude(messages: InMsg[], o: ClaudeOpts): Promise<string> {
     if (o.agent?.snapshotFile) env.MANGABA_SNAP_FILE = o.agent.snapshotFile
     const child = spawn(bin, args, { cwd: o.cwd || os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] })
     let streamed = '', final = '', errText = '', buf = '', stderr = ''
-    const onAbort = () => child.kill('SIGTERM')
+    let settled = false
+    // Vigia de comando travado (só no agente, macOS/Linux): o limite do próprio Claude Code
+    // não encerra, por exemplo, um `node --test` cujo servidor nunca fecha.
+    let lastEvent = Date.now()
+    const stallMs = o.agent ? (o.agent.stallMs ?? 240000) : 0
+    const stallTimer = stallMs && process.platform !== 'win32' ? setInterval(() => {
+      const idle = Date.now() - lastEvent
+      if (!child.pid) return
+      execFile('ps', ['-A', '-o', 'pid=,ppid=,etime=,command='], { maxBuffer: 8 * 1024 * 1024 }, (err, out) => {
+        if (err) return
+        const victims = stuckProcesses(descendants(child.pid!, String(out)), idle >= stallMs ? Math.ceil(idle / 1000) : 0, Math.round(stallMs * 1.25 / 1000))
+        if (!victims.length) return
+        for (const v of victims) { try { process.kill(v.pid, 'SIGKILL') } catch { /* já saiu */ } }
+        lastEvent = Date.now()
+        const cmds = victims.map((v) => v.cmd).filter((c) => !/^\S*\/(z|ba)?sh -c /.test(c))
+        o.agent?.onStall?.((cmds.length ? cmds : victims.map((v) => v.cmd)).map((c) => c.slice(0, 120)))
+      })
+    }, Math.min(15000, Math.max(1000, stallMs / 8))) : undefined
+    const onAbort = () => {
+      child.kill('SIGTERM')
+      // Processo que ignora SIGTERM não pode prender o chat: força e libera já.
+      const k = setTimeout(() => { try { child.kill('SIGKILL') } catch { /* já saiu */ } }, 2000); k.unref?.()
+      setTimeout(() => { if (!settled) { settled = true; reject(abortError()) } }, 2500).unref?.()
+    }
     o.signal?.addEventListener('abort', onAbort, { once: true })
 
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (chunk: string) => {
+      lastEvent = Date.now()
       buf += chunk
       const lines = buf.split('\n')
       buf = lines.pop() ?? ''
-      for (const line of lines) {
-        if (!line.trim()) continue
+      for (const line of lines) handleLine(line)
+    })
+    const handleLine = (line: string) => {
+      {
+        if (!line.trim()) return
         let d: any
-        try { d = JSON.parse(line) } catch { continue }
+        try { d = JSON.parse(line) } catch { return }
         if (d.type === 'stream_event') {
           const e = d.event
           if (e?.type === 'content_block_delta' && e.delta?.type === 'text_delta' && e.delta.text) {
@@ -282,17 +375,22 @@ export function runClaude(messages: InMsg[], o: ClaudeOpts): Promise<string> {
           else final = typeof d.result === 'string' ? d.result : ''
         }
       }
-    })
+    }
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (c: string) => { stderr += c })
     child.on('error', (e: NodeJS.ErrnoException) => {
+      if (stallTimer) clearInterval(stallTimer)
       o.signal?.removeEventListener('abort', onAbort)
       reject(e.code === 'ENOENT'
         ? new Error('Claude Code (claude) not found. Install it (npm i -g @anthropic-ai/claude-code) or set mangaba.claudePath.')
         : e)
     })
     child.on('close', (code) => {
+      if (stallTimer) clearInterval(stallTimer)
       o.signal?.removeEventListener('abort', onAbort)
+      if (buf.trim()) { handleLine(buf); buf = '' }   // última linha sem \n
+      if (settled) return
+      settled = true
       if (o.signal?.aborted) { reject(abortError()); return }
       if (errText) { reject(new Error(errText)); return }
       const text = streamed || final
@@ -303,6 +401,7 @@ export function runClaude(messages: InMsg[], o: ClaudeOpts): Promise<string> {
       }
       resolve(text.replace(/^\s+/, ''))
     })
+    child.stdin.on('error', () => { /* EPIPE: o processo saiu antes de ler; o close já reporta */ })
     child.stdin.end(JSON.stringify({ type: 'user', message: { role: 'user', content: blocks } }) + '\n')
   })
 }
