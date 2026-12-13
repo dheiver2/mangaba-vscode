@@ -10,7 +10,7 @@
 [![Feito no Brasil](https://img.shields.io/badge/Feito%20no-Brasil-009B3A)](https://mangaba.chat)
 
 **O copiloto de IA brasileiro e soberano — dentro do seu VS Code.**
-Chat, edição de código, agente autônomo e busca no repositório usando os modelos **self-hosted** da Mangaba (OpenAI-compatível). Seu código **não sai da sua infraestrutura**.
+Chat, edição de código, agente autônomo e busca no repositório usando os modelos **self-hosted** da Mangaba. Por trás roda o **Claude Code** (CLI `claude`) apontado ao Mangaba Router com a sua chave `mr-…`. Seu código **não sai da sua infraestrutura**.
 
 <img src="media/demo.gif" alt="Chat da Mangaba AI respondendo com tabela markdown e bloco de código com Aplicar/Inserir/Copiar" width="380" />
 
@@ -147,10 +147,12 @@ Requer o Google Chrome instalado. Para outro caminho, defina `MGB_CHROME`; a por
 
 | Configuração | Padrão | Descrição |
 | --- | --- | --- |
-| `mangaba.baseUrl` | servidor Mangaba | Endpoint OpenAI-compatível. Já vem apontando para o servidor Mangaba; troque pelo **seu** para soberania total. |
+| `mangaba.baseUrl` | Mangaba Router | Raiz do Router (`…/v1`). O Claude Code é lançado com `ANTHROPIC_BASE_URL` nesta raiz e a chave do Router. |
+| `mangaba.claudePath` | auto | Caminho do executável `claude` (vazio = detecta Homebrew/`~/.local/bin`/PATH). |
+| `mangaba.maxContextTokens` | `0` | Janela que o Claude Code assume para o modelo do Router (0 = padrão). |
 | `mangaba.model` | `mangaba-titan` | Modelo inicial (o seletor do chat sobrepõe). |
 | `mangaba.apiKey` | — | Bearer token (opcional). |
-| `mangaba.temperature` / `mangaba.maxTokens` | `0.7` / `4096` | Amostragem e limite de resposta. |
+| `mangaba.maxTokens` | `4096` | Limite de saída por resposta do Claude Code. |
 | `mangaba.includeActiveFile` / `mangaba.maxContextChars` | `true` / `6000` | Contexto do arquivo ativo. |
 | `mangaba.reviewBeforeApply` | `true` | Diff de revisão antes de aplicar. |
 | `mangaba.useCodebaseContext` / `mangaba.embeddingsBackend` | `true` / `transformers` | RAG @codebase e backend de embeddings. |
@@ -175,7 +177,7 @@ Defesas embutidas:
 ## Requisitos
 
 - VS Code **1.85+**. Só isso — a extensão já vem conectada ao servidor Mangaba.
-- Opcional: seu próprio servidor **OpenAI-compatível** em `mangaba.baseUrl`; **Ollama** para o RAG na build leve; **Git** para a mensagem de commit.
+- **Claude Code** instalado (`npm i -g @anthropic-ai/claude-code`) e uma chave do Mangaba Router; **Ollama** para o RAG na build leve; **Git** para a mensagem de commit.
 
 ## FAQ
 
