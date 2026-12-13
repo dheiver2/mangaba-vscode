@@ -14,6 +14,19 @@ const PORTA = Number(process.env.MGB_PORTA || 9333);
 const CHROME = process.env.MGB_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const PERFIL = process.env.MGB_PERFIL || join(homedir(), ".mangaba-navegador");
 const HEADLESS = process.env.MGB_HEADLESS === "1"; // agente da extensão: sem janela
+// MGB_HOSTS (lista separada por vírgula): se definido, a aba só acessa esses hosts
+// (o agente da extensão restringe a localhost: o Chrome roda fora do sandbox).
+const HOSTS = (process.env.MGB_HOSTS || "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+const CDP_TIMEOUT = Number(process.env.MGB_CDP_TIMEOUT || 20000);
+export function urlPermitida(url, hosts = HOSTS) {
+  if (!hosts.length) return true;
+  let u; try { u = new URL(String(url)); } catch { return false; }
+  if (u.protocol === "about:" && u.pathname === "blank") return true;
+  if (u.protocol === "data:" || u.protocol === "blob:") return true;
+  if (!["http:", "https:", "ws:", "wss:"].includes(u.protocol)) return false;
+  const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return hosts.some((x) => { x = x.replace(/^\[|\]$/g, ""); return h === x || h.endsWith("." + x); });
+}
 let chromeProc = null; // Chrome que ESTE servidor abriu (encerrado ao sair, se headless)
 const LOGS = []; // erros de console/exceções da página (ferramenta "console")
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -62,9 +75,24 @@ async function conectar() {
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error("falha ao conectar no CDP")); });
   const pend = new Map();
   let id = 0;
+  const falharTodos = (motivo) => { for (const [k, f] of pend) { f({ error: { message: motivo } }); pend.delete(k); } alvo = null; };
+  ws.onclose = () => falharTodos("conexão com o navegador caiu");
+  ws.onerror = () => falharTodos("erro na conexão com o navegador");
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data)
     if (d.id && pend.has(d.id)) { pend.get(d.id)(d); pend.delete(d.id); return }
+    // alert/confirm/beforeunload travariam o CDP: aceita sozinho e registra.
+    if (d.method === "Page.javascriptDialogOpening") {
+      LOGS.push("dialog (" + d.params?.type + "): " + (d.params?.message || "") + " — aceito automaticamente");
+      ws.send(JSON.stringify({ id: ++id, method: "Page.handleJavaScriptDialog", params: { accept: true } }));
+      return
+    }
+    if (d.method === "Fetch.requestPaused") {
+      const ok = urlPermitida(d.params?.request?.url);
+      if (!ok) LOGS.push("bloqueado (fora dos hosts permitidos): " + d.params?.request?.url);
+      ws.send(JSON.stringify({ id: ++id, method: ok ? "Fetch.continueRequest" : "Fetch.failRequest", params: ok ? { requestId: d.params.requestId } : { requestId: d.params.requestId, errorReason: "BlockedByClient" } }));
+      return
+    }
     if (d.method === "Runtime.exceptionThrown") LOGS.push("exception: " + (d.params?.exceptionDetails?.exception?.description || d.params?.exceptionDetails?.text || "?"))
     else if (d.method === "Runtime.consoleAPICalled" && ["error", "warning", "assert"].includes(d.params?.type))
       LOGS.push(d.params.type + ": " + (d.params.args || []).map((a) => a.value ?? a.description ?? "").join(" "))
@@ -73,13 +101,18 @@ async function conectar() {
     if (LOGS.length > 200) LOGS.splice(0, LOGS.length - 200)
   };
   alvo = { ws, pend, id: () => ++id };
-  try { await cdp("Runtime.enable"); await cdp("Log.enable"); } catch { /* opcional */ }
+  try { await cdp("Runtime.enable"); await cdp("Log.enable"); await cdp("Page.enable"); } catch { /* opcional */ }
+  if (HOSTS.length) await cdp("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
   return alvo;
 }
 async function cdp(metodo, params = {}) {
   const a = await conectar();
   const id = a.id();
-  const r = await new Promise((res) => { a.pend.set(id, res); a.ws.send(JSON.stringify({ id, method: metodo, params })); });
+  const r = await new Promise((res) => {
+    const t = setTimeout(() => { a.pend.delete(id); res({ error: { message: `${metodo}: sem resposta do navegador em ${CDP_TIMEOUT / 1000} s` } }); }, CDP_TIMEOUT);
+    a.pend.set(id, (d) => { clearTimeout(t); res(d); });
+    a.ws.send(JSON.stringify({ id, method: metodo, params }));
+  });
   if (r.error) throw new Error(r.error.message);
   return r.result;
 }
@@ -175,6 +208,7 @@ const FERRAMENTAS = {
     descricao: "Abrir uma URL na aba do navegador.",
     campos: { url: "string" },
     async run({ url }) {
+      if (!urlPermitida(url)) throw new Error(`URL bloqueada: só é permitido abrir ${HOSTS.join(", ")} (ex.: http://localhost:5173). Rode o app localmente e abra o endereço local.`);
       await conectar();
       await cdp("Page.enable");
       await cdp("Page.navigate", { url: String(url) });

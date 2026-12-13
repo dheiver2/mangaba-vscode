@@ -1,7 +1,7 @@
 // Motor único da extensão: o Claude Code (CLI `claude`) rodando por trás,
 // apontado ao Mangaba Router com a chave do usuário. Toda geração passa por
 // aqui — chat, agente, completions, testes, commit.
-import { spawn, execFile } from 'child_process'
+import { spawn, execFile, execFileSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -144,7 +144,7 @@ export function etimeToSec(e: string): number {
 /** O que o vigia pode encerrar: comandos recentes, nunca o navegador/MCP. */
 export const TEST_RUNNER = /(^|\s|\/)(node(\s+--?\S+)*\s+--test\b|vitest|jest|pytest|mocha)\b/
 export function stuckProcesses(list: Array<{ pid: number; age: number; cmd: string }>, idleSec: number, testMaxSec = 300) {
-  const safe = (p: { cmd: string }) => !/mcp-navegador|Google Chrome|chrome|snapshot-hook/i.test(p.cmd)
+  const safe = (p: { cmd: string }) => !/mcp-navegador|templates-mcp|Google Chrome|chrome|snapshot-hook/i.test(p.cmd)
   const victims = new Set<number>()
   // 1) agente parado: o que começou depois do último evento
   for (const p of list) if (idleSec > 0 && p.age <= idleSec + 5 && safe(p)) victims.add(p.pid)
@@ -216,9 +216,14 @@ export function resolveClaude(configured?: string): string {
     '/opt/homebrew/bin/claude', '/usr/local/bin/claude',
     path.join(home, '.local/bin/claude'), path.join(home, '.claude/local/claude'),
     path.join(home, '.npm-global/bin/claude'),
+    // Windows: o claude.cmd do npm exige shell; o pacote traz o executável nativo.
+    ...(process.platform === 'win32' ? [
+      path.join(home, '.local', 'bin', 'claude.exe'),
+      path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'),
+    ] : []),
   ]
-  for (const p of candidates) { try { fs.accessSync(p, fs.constants.X_OK); return p } catch { /* próximo */ } }
-  return 'claude'
+  for (const p of candidates) { try { fs.accessSync(p, process.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK); return p } catch { /* próximo */ } }
+  return process.platform === 'win32' ? 'claude.exe' : 'claude'
 }
 
 /** Versão instalada do Claude Code (null se não encontrado). */
@@ -281,7 +286,9 @@ export function claudeEnv(o: ClaudeOpts): NodeJS.ProcessEnv {
     env.YARN_CACHE_FOLDER = path.join(cache, 'yarn')
     env.PIP_CACHE_DIR = path.join(cache, 'pip')
   }
-  if (o.maxOutputTokens) env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(o.maxOutputTokens)
+  // Agente grava arquivos inteiros numa chamada: o limite do chat (4k) cortaria arquivos grandes.
+  const maxOut = o.agent ? Math.max(o.maxOutputTokens || 0, 32000) : o.maxOutputTokens
+  if (maxOut) env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(maxOut)
   if (o.maxContextTokens) env.CLAUDE_CODE_MAX_CONTEXT_TOKENS = String(o.maxContextTokens)
   return env
 }
@@ -323,13 +330,14 @@ export function runClaude(messages: InMsg[], o: ClaudeOpts): Promise<string> {
     // Vigia de comando travado (só no agente, macOS/Linux): o limite do próprio Claude Code
     // não encerra, por exemplo, um `node --test` cujo servidor nunca fecha.
     let lastEvent = Date.now()
+    const pendingTools = new Set<string>()   // tool_use sem tool_result: só então "parado" é um comando travado
     const stallMs = o.agent ? (o.agent.stallMs ?? 240000) : 0
     const stallTimer = stallMs && process.platform !== 'win32' ? setInterval(() => {
       const idle = Date.now() - lastEvent
       if (!child.pid) return
       execFile('ps', ['-A', '-o', 'pid=,ppid=,etime=,command='], { maxBuffer: 8 * 1024 * 1024 }, (err, out) => {
         if (err) return
-        const victims = stuckProcesses(descendants(child.pid!, String(out)), idle >= stallMs ? Math.ceil(idle / 1000) : 0, Math.round(stallMs * 1.25 / 1000))
+        const victims = stuckProcesses(descendants(child.pid!, String(out)), idle >= stallMs && pendingTools.size ? Math.ceil(idle / 1000) : 0, Math.round(stallMs * 1.25 / 1000))
         if (!victims.length) return
         for (const v of victims) { try { process.kill(v.pid, 'SIGKILL') } catch { /* já saiu */ } }
         lastEvent = Date.now()
@@ -337,10 +345,19 @@ export function runClaude(messages: InMsg[], o: ClaudeOpts): Promise<string> {
         o.agent?.onStall?.((cmds.length ? cmds : victims.map((v) => v.cmd)).map((c) => c.slice(0, 120)))
       })
     }, Math.min(15000, Math.max(1000, stallMs / 8))) : undefined
+    const killTree = (sig: NodeJS.Signals) => {
+      if (!child.pid) return
+      if (process.platform === 'win32') { try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }) } catch { /* já saiu */ } return }
+      try {
+        const out = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,etime=,command='], { maxBuffer: 8 * 1024 * 1024 }).toString()
+        for (const p of descendants(child.pid, out)) { try { process.kill(p.pid, sig) } catch { /* já saiu */ } }
+      } catch { /* ps indisponível */ }
+      try { child.kill(sig) } catch { /* já saiu */ }
+    }
     const onAbort = () => {
-      child.kill('SIGTERM')
+      killTree('SIGTERM')
       // Processo que ignora SIGTERM não pode prender o chat: força e libera já.
-      const k = setTimeout(() => { try { child.kill('SIGKILL') } catch { /* já saiu */ } }, 2000); k.unref?.()
+      const k = setTimeout(() => killTree('SIGKILL'), 2000); k.unref?.()
       setTimeout(() => { if (!settled) { settled = true; reject(abortError()) } }, 2500).unref?.()
     }
     o.signal?.addEventListener('abort', onAbort, { once: true })
@@ -367,8 +384,10 @@ export function runClaude(messages: InMsg[], o: ClaudeOpts): Promise<string> {
           }
         } else if (d.type === 'system' && d.subtype === 'init' && d.session_id) {
           o.agent?.onSession?.(String(d.session_id))
-        } else if (d.type === 'assistant' && o.agent?.onTool) {
-          for (const b of d.message?.content ?? []) if (b?.type === 'tool_use') o.agent.onTool(String(b.name), b.input ?? {})
+        } else if (d.type === 'assistant' && o.agent) {
+          for (const b of d.message?.content ?? []) if (b?.type === 'tool_use') { if (b.id) pendingTools.add(String(b.id)); o.agent.onTool?.(String(b.name), b.input ?? {}) }
+        } else if (d.type === 'user' && o.agent) {
+          for (const b of d.message?.content ?? []) if (b?.type === 'tool_result' && b.tool_use_id) pendingTools.delete(String(b.tool_use_id))
         } else if (d.type === 'result') {
           if (d.subtype === 'error_max_turns' && o.agent) { o.agent.onMaxTurns?.(); final = typeof d.result === 'string' ? d.result : '' }
           else if (d.is_error) errText = String(d.result || d.subtype || 'Claude Code error')
