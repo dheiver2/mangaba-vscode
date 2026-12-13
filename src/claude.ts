@@ -28,8 +28,17 @@ export interface ClaudeOpts {
 }
 
 export interface AgentMode {
-  allowBash?: boolean          // só com mangaba.commandApproval = never
+  /** none: sem terminal · safe: só build/test/install (lista abaixo) · all: tudo menos BASH_DENY */
+  commands?: 'none' | 'safe' | 'all'
   maxTurns?: number
+  mcpConfig?: Record<string, unknown>   // ex.: navegador para o agente ver a tela
+  addDirs?: string[]                    // pastas extras só de leitura (templates)
+  templatesDir?: string                 // libera "cp -R <templates>/…" no modo safe
+  resume?: string                       // continua a sessão do Claude Code desta conversa
+  persist?: boolean                     // guarda a sessão para o próximo pedido
+  onSession?: (id: string) => void
+  /** Limite de turnos atingido: o trabalho fica salvo e a sessão pode continuar. */
+  onMaxTurns?: () => void
   snapshotFile?: string        // JSONL do hook de snapshot (para desfazer)
   hookCommand?: string         // comando que roda resources/snapshot-hook.cjs
   onTool?: (name: string, input: Record<string, unknown>) => void
@@ -41,12 +50,44 @@ export const BASH_DENY = [
   'Bash(diskutil:*)', 'Bash(mkfs:*)', 'Bash(dd:*)', 'Bash(chmod -R:*)', 'Bash(ssh:*)', 'Bash(scp:*)',
 ]
 
+/**
+ * Comandos de desenvolvimento liberados no modo "safe": instalar, compilar,
+ * checar tipos, testar e rodar o servidor de dev — o ciclo construir/corrigir.
+ * Qualquer outro comando é negado (em -p o Claude Code não pergunta).
+ */
+export function safeBash(templatesDir?: string): string[] {
+  const cmds = [
+    'npm install', 'npm i', 'npm ci', 'npm run', 'npm test', 'npm create vite', 'npm init',
+    'npx tsc', 'npx vite', 'npx eslint', 'npx prettier', 'npx vitest', 'npx jest', 'npx playwright test',
+    'pnpm install', 'pnpm run', 'pnpm test', 'yarn install', 'yarn run', 'yarn test', 'bun install', 'bun run', 'bun test',
+    'node --test', 'node --check', 'tsc',
+    'python -m pytest', 'python3 -m pytest', 'pytest', 'pip install -r', 'python -m venv', 'python3 -m venv',
+    'go build', 'go test', 'cargo build', 'cargo test', 'dotnet build', 'dotnet test',
+    'git init', 'git status', 'git diff', 'git add', 'git commit',
+    'mkdir', 'ls', 'pwd', 'lsof -i',
+  ]
+  const out = cmds.map((c) => `Bash(${c}:*)`)
+  if (templatesDir) out.push(`Bash(cp -R ${templatesDir}:*)`, `Bash(cp -R "${templatesDir}:*)`)
+  return out
+}
+
 /** Argumentos de ferramentas do modo Agente (puro, testável). */
 export function agentArgs(a: AgentMode): string[] {
+  const commands = a.commands ?? 'none'
   const tools = ['Read', 'Write', 'Edit', 'Glob', 'Grep']
-  if (a.allowBash) tools.push('Bash')
-  const args = ['--tools', tools.join(','), '--permission-mode', 'acceptEdits', '--max-turns', String(a.maxTurns ?? 50)]
-  if (a.allowBash) args.push('--allowedTools', 'Bash', '--disallowedTools', ...BASH_DENY)
+  if (commands !== 'none') tools.push('Bash')
+  const args = ['--tools', tools.join(','), '--permission-mode', 'acceptEdits', '--max-turns', String(a.maxTurns ?? 150)]
+  const allowed: string[] = []
+  if (commands === 'all') allowed.push('Bash')
+  if (commands === 'safe') allowed.push(...safeBash(a.templatesDir))
+  if (a.mcpConfig) {
+    args.push('--mcp-config', JSON.stringify(a.mcpConfig))
+    for (const name of Object.keys((a.mcpConfig as { mcpServers?: Record<string, unknown> }).mcpServers ?? {})) allowed.push(`mcp__${name}`)
+  }
+  if (allowed.length) args.push('--allowedTools', ...allowed)
+  if (commands !== 'none') args.push('--disallowedTools', ...BASH_DENY)
+  for (const d of a.addDirs ?? []) args.push('--add-dir', d)
+  if (a.resume) args.push('--resume', a.resume)
   if (a.hookCommand) {
     args.push('--settings', JSON.stringify({
       hooks: { PreToolUse: [{ matcher: 'Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: a.hookCommand, timeout: 10 }] }] },
@@ -103,6 +144,13 @@ export function toClaudeInput(messages: InMsg[]): { system: string; blocks: Clau
   return { system, blocks }
 }
 
+/** System + contexto + só a última mensagem do usuário (para sessões retomadas). */
+export function lastTurnOnly(messages: InMsg[]): InMsg[] {
+  let last = -1
+  for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === 'user') { last = i; break }
+  return messages.filter((m, i) => m.role === 'system' || i === last)
+}
+
 /** Acha o executável `claude` (o PATH de apps GUI no macOS não tem o Homebrew). */
 export function resolveClaude(configured?: string): string {
   if (configured && configured.trim()) return configured.trim()
@@ -145,12 +193,14 @@ export function claudeEnv(o: ClaudeOpts): NodeJS.ProcessEnv {
  * sem settings/MCP/sessões do usuário: o Claude Code só conversa com o Router.
  */
 export function runClaude(messages: InMsg[], o: ClaudeOpts): Promise<string> {
-  const { system, blocks } = toClaudeInput(messages)
+  // Com --resume o Claude Code já tem a conversa: manda só o pedido novo.
+  const { system, blocks } = toClaudeInput(o.agent?.resume ? lastTurnOnly(messages) : messages)
   const args = [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
     '--include-partial-messages', '--model', o.model,
     ...(o.agent ? agentArgs(o.agent) : ['--tools', '']),
-    '--setting-sources', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands',
+    '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands',
+    ...(o.agent?.persist ? [] : ['--no-session-persistence']),
   ]
   // Modo Agente: ANEXA ao prompt padrão do Claude Code (é ele que informa a
   // pasta de trabalho; sem ele o modelo chuta /home/user e as gravações caem
@@ -187,10 +237,13 @@ export function runClaude(messages: InMsg[], o: ClaudeOpts): Promise<string> {
             if (!streamed || streamed.endsWith('\n\n')) t = t.replace(/^\s+/, '')   // o modelo abre com quebras de linha
             if (t) { streamed += t; o.onDelta?.(t) }
           }
+        } else if (d.type === 'system' && d.subtype === 'init' && d.session_id) {
+          o.agent?.onSession?.(String(d.session_id))
         } else if (d.type === 'assistant' && o.agent?.onTool) {
           for (const b of d.message?.content ?? []) if (b?.type === 'tool_use') o.agent.onTool(String(b.name), b.input ?? {})
         } else if (d.type === 'result') {
-          if (d.is_error) errText = String(d.result || d.subtype || 'Claude Code error')
+          if (d.subtype === 'error_max_turns' && o.agent) { o.agent.onMaxTurns?.(); final = typeof d.result === 'string' ? d.result : '' }
+          else if (d.is_error) errText = String(d.result || d.subtype || 'Claude Code error')
           else final = typeof d.result === 'string' ? d.result : ''
         }
       }

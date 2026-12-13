@@ -412,7 +412,7 @@
     curEl.innerHTML = '<span class="dots"><i></i><i></i><i></i></span>'
     setStreaming(true)
     hideSlash(); updateTokens()
-    vscode.postMessage({ type: 'send', history: history.slice(0, -1), agent: agentMode })
+    vscode.postMessage({ type: 'send', history: history.slice(0, -1), agent: agentMode, conv: convId })
   }
 
   function autoresize() {
@@ -511,7 +511,7 @@
     curEl = addMessage('assistant', '')
     curEl.innerHTML = '<span class="dots"><i></i><i></i><i></i></span>'
     setStreaming(true)
-    vscode.postMessage({ type: 'send', history: history.slice(0, -1), agent: agentMode })
+    vscode.postMessage({ type: 'send', history: history.slice(0, -1), agent: agentMode, conv: convId })
     updateTokens()
   }
   function editLast() {

@@ -2,7 +2,7 @@
   "name": "mangaba-ai",
   "displayName": "Mangaba AI",
   "description": "AI pair programmer powered by Claude Code on Mangaba Router: chat, autonomous agent with diff review and rollback, inline edits, PDF/image analysis, local RAG and MCP tools.",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "publisher": "mangaba-ai",
   "icon": "media/icon-128.png",
   "license": "MIT",
@@ -163,6 +163,18 @@
         "title": "Settings",
         "category": "Mangaba AI",
         "icon": "$(gear)"
+      },
+      {
+        "command": "mangaba.newProject",
+        "title": "New Project from Template",
+        "category": "Mangaba AI",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "mangaba.resetAgentSession",
+        "title": "Reset Agent Memory (this workspace)",
+        "category": "Mangaba AI",
+        "icon": "$(clear-all)"
       }
     ],
     "keybindings": [
@@ -379,10 +391,51 @@
         },
         "mangaba.agentMaxTurns": {
           "type": "number",
-          "default": 50,
+          "default": 150,
           "minimum": 5,
-          "maximum": 200,
+          "maximum": 400,
           "markdownDescription": "Maximum Claude Code turns in **Agent mode** (each tool call is one turn). Raise it for large projects."
+        },
+        "mangaba.agentCommands": {
+          "type": "string",
+          "default": "safe",
+          "enum": [
+            "safe",
+            "all",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Install, build, type-check, test and dev server only (npm/pnpm/yarn/bun, tsc, vite, vitest, pytest, go, cargo, git without push). Everything else is denied.",
+            "Any command except the deny list (sudo, rm -rf, curl, wget, git push, ssh…). User settings only.",
+            "No terminal: the agent only writes files."
+          ],
+          "markdownDescription": "Terminal access in **Agent mode**. `safe` lets the agent install, build, test and fix its own errors in a loop. `all` is honored only in user settings."
+        },
+        "mangaba.agentBrowser": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Give the agent a **headless Chrome** (MCP: navigate, screenshot, console errors, click, type) so it can open the dev server, look at the UI and fix it. Needs Google Chrome."
+        },
+        "mangaba.agentModel": {
+          "type": "string",
+          "default": "",
+          "enum": [
+            "",
+            "mangaba-titan",
+            "mangaba-coder",
+            "mangaba-raciocinio",
+            "mangaba-flash",
+            "mangaba-auto"
+          ],
+          "enumDescriptions": [
+            "Same model as the chat selector",
+            "Titan — most capable, vision",
+            "Coder — code specialist",
+            "Raciocínio — deep reasoning",
+            "Flash — fastest",
+            "Auto — router picks"
+          ],
+          "markdownDescription": "Model used in **Agent mode**. Empty = the model chosen in the chat."
         },
         "mangaba.mcpServers": {
           "type": "array",

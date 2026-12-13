@@ -46,7 +46,7 @@ function cfg() {
     maxTokens:        c.get<number>('maxTokens') ?? 4096,
     claudePath:       (c.get<string>('claudePath') || '').trim(),
     maxContextTokens: c.get<number>('maxContextTokens') ?? 0,
-    agentMaxTurns:    c.get<number>('agentMaxTurns') ?? 50,
+    agentMaxTurns:    c.get<number>('agentMaxTurns') ?? 150,
     includeActiveFile: c.get<boolean>('includeActiveFile') ?? true,
     maxContextChars:  c.get<number>('maxContextChars') ?? 6000,
     reviewBeforeApply: c.get<boolean>('reviewBeforeApply') ?? true,
@@ -128,6 +128,41 @@ function authHeaders(c: ReturnType<typeof cfg>) {
   }
 }
 
+/** Memória do projeto: primeiro arquivo encontrado na raiz (até 15k caracteres). */
+function readProjectMemory(root: string): { file: string; text: string } | null {
+  for (const f of ['MANGABA.md', 'AGENTS.md', 'CLAUDE.md', path.join('.mangaba', 'instructions.md')]) {
+    try {
+      const t = fs.readFileSync(path.join(root, f), 'utf8').trim()
+      if (t) return { file: f, text: t.length > 15000 ? t.slice(0, 15000) + '\n…(truncated)' : t }
+    } catch { /* próximo */ }
+  }
+  return null
+}
+
+/** Workspace vazio (ignora arquivos ocultos e README): sugere template. */
+function isWorkspaceEmpty(root: string): boolean {
+  try { return fs.readdirSync(root).filter((n) => !n.startsWith('.') && !/^readme(\.md)?$/i.test(n)).length === 0 } catch { return false }
+}
+
+/** Garante que o Chrome headless do agente não fique aberto (CDP Browser.close). */
+async function closeAgentBrowser(port: number) {
+  try {
+    const v = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as { webSocketDebuggerUrl?: string }
+    if (!v.webSocketDebuggerUrl) return
+    const ws = new WebSocket(v.webSocketDebuggerUrl)
+    ws.onopen = () => { ws.send(JSON.stringify({ id: 1, method: 'Browser.close' })); setTimeout(() => ws.close(), 500) }
+  } catch { /* já fechado */ }
+}
+
+function chromePath(): string {
+  const env = process.env.MGB_CHROME
+  if (env) return env
+  if (process.platform === 'darwin') return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  if (process.platform === 'win32') return 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+  for (const p of ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) if (fs.existsSync(p)) return p
+  return '/usr/bin/google-chrome'
+}
+
 class MangabaViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = 'mangaba.chatView'
   private view?: vscode.WebviewView
@@ -147,8 +182,8 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
     this.view = view
     view.webview.options = { enableScripts: true, localResourceRoots: [this.ctx.extensionUri] }
     view.webview.html = this.html(view.webview)
-    view.webview.onDidReceiveMessage(async (m: { type: string; history?: Msg[]; agent?: boolean; model?: string; code?: string; mode?: string; id?: string; title?: string; name?: string; data?: string; lang?: string; line?: number }) => {
-      if (m.type === 'send' && m.history) await (m.agent ? this.streamAgent(m.history) : this.stream(m.history))
+    view.webview.onDidReceiveMessage(async (m: { type: string; history?: Msg[]; agent?: boolean; conv?: string; model?: string; code?: string; mode?: string; id?: string; title?: string; name?: string; data?: string; lang?: string; line?: number }) => {
+      if (m.type === 'send' && m.history) await (m.agent ? this.streamAgent(m.history, m.conv || 'default') : this.stream(m.history))
       else if (m.type === 'stop') this.abort?.abort()
       else if (m.type === 'getModels') await this.sendModels()
       else if (m.type === 'setModel' && m.model) await this.ctx.globalState.update('mangaba.model', m.model)
@@ -663,11 +698,17 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
   }
 
   /**
-   * Modo Agente: o Claude Code cria/edita arquivos direto no workspace
-   * (Read/Write/Edit/Glob/Grep; Bash só com commandApproval = never). Cada
-   * arquivo é salvo antes da 1ª alteração (hook) → "Undo Agent Session".
+   * Modo Agente: o Claude Code constrói projetos completos direto no workspace.
+   * - Arquivos: Read/Write/Edit/Glob/Grep (acceptEdits, só no workspace).
+   * - Comandos (mangaba.agentCommands): safe = instalar/compilar/testar/dev;
+   *   all = tudo menos a lista de bloqueio; none = sem terminal.
+   * - Sessão contínua por conversa (--resume): "agora adicione X" parte de onde parou.
+   * - Memória do projeto: MANGABA.md / AGENTS.md / CLAUDE.md na raiz.
+   * - Navegador headless (MCP) para ver a tela: navegar, print, console.
+   * - Templates prontos em resources/templates.
+   * - Cada arquivo é salvo antes da 1ª alteração (hook) → "Undo Agent Session".
    */
-  private async streamAgent(history: Msg[]) {
+  private async streamAgent(history: Msg[], conv: string) {
     const wv = this.view?.webview
     if (!wv) return
     const root = vscode.workspace.workspaceFolders?.[0]
@@ -676,38 +717,103 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
       return
     }
     const c = cfg()
+    const rootPath = root.uri.fsPath
+    const extPath = this.ctx.extensionUri.fsPath
     const vc = vscode.workspace.getConfiguration('mangaba')
-    const allowBash = vc.inspect<string>('commandApproval')?.globalValue === 'never'
+    // "all" só vale no escopo de usuário (um repositório não pode liberar o terminal).
+    const wanted = vc.get<string>('agentCommands') ?? 'safe'
+    const commands = (wanted === 'all' && vc.inspect<string>('agentCommands')?.globalValue !== 'all' ? 'safe' : wanted) as 'none' | 'safe' | 'all'
+    const templatesDir = path.join(extPath, 'resources', 'templates')
+    const memory = readProjectMemory(rootPath)
+    const browser = (vc.get<boolean>('agentBrowser') ?? true) && fs.existsSync(chromePath())
+    const mcpConfig = browser ? {
+      mcpServers: {
+        navegador: {
+          command: process.execPath,
+          args: [path.join(extPath, 'mcp-navegador', 'server.mjs')],
+          env: { ELECTRON_RUN_AS_NODE: '1', MGB_HEADLESS: '1', MGB_PORTA: '9334', MGB_CHROME: chromePath(), MGB_PERFIL: path.join(os.tmpdir(), 'mangaba-agent-chrome') },
+        },
+      },
+    } : undefined
+    const model = featuredOrDefault((vc.get<string>('agentModel') || '').trim() || this.model())
+
     this.abort?.abort()
     this.abort = new AbortController()
     const snap = path.join(os.tmpdir(), `mangaba-snap-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jsonl`)
-    const hook = `ELECTRON_RUN_AS_NODE=1 "${process.execPath}" "${path.join(this.ctx.extensionUri.fsPath, 'resources', 'snapshot-hook.cjs')}"`
-    const rel = (f: unknown) => (typeof f === 'string' ? (path.isAbsolute(f) ? path.relative(root.uri.fsPath, f) : f) : '')
+    const hook = `ELECTRON_RUN_AS_NODE=1 "${process.execPath}" "${path.join(extPath, 'resources', 'snapshot-hook.cjs')}"`
+    const rel = (f: unknown) => (typeof f === 'string' ? (path.isAbsolute(f) ? path.relative(rootPath, f) : f) : '')
     const touched = new Set<string>()
     const ICON: Record<string, string> = { Write: '📝 Write', Edit: '✏️ Edit', Read: '📖 Read', Glob: '🔎 Find', Grep: '🔎 Search', Bash: '▶️ Run' }
-    const sys = 'You are Mangaba AI in agent mode inside VS Code. Build what the user asks directly in the current workspace: ' +
-      'create every file needed for a complete, working project (sources, config, package manifest, README, tests), using relative paths. ' +
-      'Prefer complete files over snippets. Never touch files outside the workspace. ' +
-      (allowBash ? 'You may run commands to install and test. ' : 'You cannot run commands; tell the user which command to run at the end. ') +
-      'Finish with a short summary of what you built and how to run it. Reply in the user\'s language (default: English).'
-    this.beginCheckpoint()
-    try {
+    const empty = isWorkspaceEmpty(rootPath)
+
+    const sys = [
+      'You are Mangaba AI in agent mode inside VS Code: a senior engineer who ships complete, working projects.',
+      'Work in the workspace ROOT — it is the project folder. Never create a project subfolder and never move files out of it. Build what the user asks directly there. Create every file needed (sources, config, manifest, README, tests). Prefer complete files over snippets. Never touch files outside the workspace.',
+      commands === 'none'
+        ? 'You cannot run commands. At the end, tell the user exactly which commands to run.'
+        : 'WORKFLOW — always close the loop: (1) write the code; (2) install dependencies; (3) run the type checker, linter and build; (4) run the tests; (5) read every error and fix it; repeat until everything passes. Never stop with a failing build or failing tests. ' +
+          'Allowed commands: package install/run/test (npm, pnpm, yarn, bun), npx tsc/vite/eslint/vitest/jest, node --test, pytest, go/cargo/dotnet build and test, git init/status/diff/add/commit, mkdir, ls. Other commands are denied — do not retry them. ' +
+          'Long-running servers (npm run dev, vite): start them with the Bash tool in the background (run_in_background) so you keep working.',
+      browser
+        ? 'VISUAL CHECK — for any web UI: start the dev server in the background, then use the navegador tools: navegar to the local URL, print to see the screen, console to read JavaScript errors, snapshot/clicar/digitar to test the main flow. Budget: at most ~15 browser actions per request. If an interaction fails twice (e.g. a select or date field), skip it — the unit tests cover logic; the browser is for layout and console errors. Never repeat the same snapshot/click cycle.'
+        : '',
+      empty
+        ? `EMPTY WORKSPACE — start from a ready template when it fits, then customize it: copy it into the root with exactly \`cp -R "${templatesDir}/<name>/." .\` (one command, no subfolder). Templates: react-vite-tailwind (React 18 + Vite 5 + TypeScript + Tailwind 3, Vitest), node-api (Node 20 HTTP API, no dependencies, node:test). Read the template files first if you need details.`
+        : '',
+      'PROJECT MEMORY — keep a MANGABA.md file at the workspace root: stack, how to run/test/build, structure, conventions and important decisions. Create it for new projects and update it when something important changes. Read it before working.',
+      memory ? `Project instructions from ${memory.file} (follow them):\n${memory.text}` : '',
+      "Finish with a short summary: what you built or changed, how to run it, and what you verified. Reply in the user's language (default: English).",
+    ].filter(Boolean).join('\n\n')
+
+    const sessions = this.ctx.workspaceState.get<Record<string, string>>('mangaba.agentSessions', {})
+    let hitLimit = false
+    let browserCalls = 0
+    const BROWSER_MAX = 30   // trava anti-loop: o modelo às vezes fica clicando/lendo a tela sem fim
+    const run = async (resume?: string) => {
       const messages = (await this.withContext(history)) as Parameters<typeof runClaude>[0]
       // Troca o system do chat pelo do agente; mantém o contexto do projeto.
       if (messages[0]?.role === 'system') messages[0] = { role: 'system', content: sys }
       else messages.unshift({ role: 'system', content: sys })
-      await runClaude(messages, claudeOpts(this.model(), {
-        signal: this.abort.signal,
+      return runClaude(messages, claudeOpts(model, {
+        signal: this.abort!.signal,
         onDelta: (token) => wv.postMessage({ type: 'delta', token }),
         agent: {
-          allowBash, maxTurns: Math.max(30, c.agentMaxTurns), snapshotFile: snap, hookCommand: hook,
+          commands, maxTurns: Math.max(30, c.agentMaxTurns), snapshotFile: snap, hookCommand: hook,
+          mcpConfig, addDirs: empty ? [templatesDir] : [], templatesDir, resume, persist: true,
+          onSession: (id) => { sessions[conv] = id; void this.ctx.workspaceState.update('mangaba.agentSessions', sessions) },
+          onMaxTurns: () => { hitLimit = true },
           onTool: (name, input) => {
-            const target = name === 'Bash' ? String(input.command ?? '').slice(0, 120) : rel(input.file_path ?? input.path ?? input.pattern ?? '')
+            const isMcp = name.startsWith('mcp__')
+            if (isMcp && ++browserCalls === BROWSER_MAX) {
+              wv.postMessage({ type: 'delta', token: `\n\n> ⏹️ Stopped: ${BROWSER_MAX} browser actions in one request (loop guard). Files are saved; send **continue** to resume without the browser loop.\n\n` })
+              this.abort?.abort()
+              return
+            }
+            const short = isMcp ? name.replace(/^mcp__navegador__/, '') : name
+            const target = name === 'Bash' ? String(input.command ?? '').slice(0, 140)
+              : isMcp ? String(input.url ?? input.texto ?? input.indice ?? '') : rel(input.file_path ?? input.path ?? input.pattern ?? '')
             if (['Write', 'Edit'].includes(name) && target) touched.add(target)
-            wv.postMessage({ type: 'delta', token: `\n\n> ${ICON[name] ?? '🔧 ' + name} \`${target || '…'}\`\n\n` })
+            const label = isMcp ? `🌐 ${short}` : (ICON[name] ?? '🔧 ' + name)
+            wv.postMessage({ type: 'delta', token: `\n\n> ${label}${target ? ` \`${target.replace(/`/g, "'")}\`` : ''}\n\n` })
           },
         },
       }))
+    }
+
+    this.beginCheckpoint()
+    try {
+      try {
+        await run(sessions[conv])
+      } catch (e) {
+        // Sessão antiga apagada/expirada: recomeça com o histórico em texto.
+        if (sessions[conv] && /no conversation found|session/i.test((e as Error)?.message || '')) {
+          delete sessions[conv]
+          await run(undefined)
+        } else throw e
+      }
+      if (hitLimit) {
+        wv.postMessage({ type: 'delta', token: `\n\n> ⏸️ Reached the turn limit (${Math.max(30, c.agentMaxTurns)}). Everything done so far is saved — send **continue** to pick up where it stopped (raise \`mangaba.agentMaxTurns\` for larger projects).\n\n` })
+      }
       if (touched.size) {
         const list = [...touched].sort().map((f) => `- \`${f}\``).join('\n')
         wv.postMessage({ type: 'delta', token: `\n\n---\n**${touched.size} file(s) changed:**\n${list}\n\n_Run **Mangaba AI: Undo Agent Session** to revert everything._` })
@@ -718,7 +824,8 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
       if (err?.name === 'AbortError') wv.postMessage({ type: 'done' })
       else wv.postMessage({ type: 'error', error: err?.message ?? String(e) })
     } finally {
-      this.importSnapshots(snap, root.uri.fsPath)
+      this.importSnapshots(snap, rootPath)
+      if (browser) void closeAgentBrowser(9334)
     }
   }
 
@@ -986,6 +1093,24 @@ export function activate(ctx: vscode.ExtensionContext) {
         vscode.window.showInformationMessage(`Mangaba: router key saved securely.${note}`)
       }
       void refreshStatus(); void provider.sendModels()
+    }),
+    vscode.commands.registerCommand('mangaba.newProject', async () => {
+      const root = vscode.workspace.workspaceFolders?.[0]
+      if (!root) { vscode.window.showWarningMessage('Mangaba: open a folder first (File → Open Folder…).'); return }
+      const dir = path.join(ctx.extensionUri.fsPath, 'resources', 'templates')
+      const pick = await vscode.window.showQuickPick([
+        { label: '$(browser) React + Vite + Tailwind', description: 'TypeScript, Vitest, dark mode', id: 'react-vite-tailwind' },
+        { label: '$(server) Node API', description: 'native http, node:test, no dependencies', id: 'node-api' },
+      ], { title: 'Mangaba AI — New project from template' })
+      if (!pick) return
+      const clash = fs.readdirSync(path.join(dir, pick.id)).filter((n) => fs.existsSync(path.join(root.uri.fsPath, n)))
+      if (clash.length && (await vscode.window.showWarningMessage(`Mangaba: ${clash.length} file(s) already exist (${clash.slice(0, 3).join(', ')}…). Overwrite?`, { modal: true }, 'Overwrite')) !== 'Overwrite') return
+      fs.cpSync(path.join(dir, pick.id), root.uri.fsPath, { recursive: true, force: true })
+      vscode.window.showInformationMessage(`Mangaba: ${pick.label.replace(/\$\([^)]*\) /, '')} created. Turn on ⚡ Agent and describe your app.`)
+    }),
+    vscode.commands.registerCommand('mangaba.resetAgentSession', async () => {
+      await ctx.workspaceState.update('mangaba.agentSessions', {})
+      vscode.window.showInformationMessage('Mangaba: agent memory for this workspace cleared. The next request starts a fresh session (MANGABA.md is kept).')
     }),
     vscode.commands.registerCommand('mangaba.openSettings', async () => {
       const c = cfg()
