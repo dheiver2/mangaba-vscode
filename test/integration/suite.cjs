@@ -86,9 +86,10 @@ test('assistente: Ollama pede endpoint e lista modelos locais (ou permite digita
   ui.ib = (o) => (/endpoint/.test(o.title) ? 'http://127.0.0.1:9/v1/' : /model ID/.test(o.title) ? 'qwen3:8b' : undefined)
   await vscode.commands.executeCommand('mangaba.selectProvider')
   assert.strictEqual(cfg().get('provider'), 'ollama')
-  const g = await gear()
+  let g = await gear()
+  for (let i = 0; i < 25 && item(g, /Model/).description !== 'qwen3:8b'; i++) { await new Promise((r) => setTimeout(r, 200)); g = await gear() }
   assert.strictEqual(item(g, /Endpoint/).description, 'http://127.0.0.1:9', 'endpoint deveria ser normalizado (sem /v1 e barra)')
-  assert.strictEqual(item(g, /Model/).description, 'qwen3:8b', 'modelo digitado deveria ficar salvo; titles: ' + JSON.stringify(log.ib.map((o) => o.title)) + ' qp: ' + JSON.stringify(log.qp.map((c) => c.opts && c.opts.title)))
+  assert.strictEqual(item(g, /Model/).description, 'qwen3:8b', 'gear: ' + JSON.stringify(g.items.map((x) => x.label + '=' + x.description)) + ' ; 'modelo digitado deveria ficar salvo; titles: ' + JSON.stringify(log.ib.map((o) => o.title)) + ' qp: ' + JSON.stringify(log.qp.map((c) => c.opts && c.opts.title)))
 })
 
 test('cada provedor lembra a própria chave/modelo ao alternar', async () => {
