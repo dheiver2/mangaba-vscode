@@ -2,11 +2,11 @@ import * as vscode from 'vscode'
 import { CodeIndex } from './rag'
 import { AgentRunner } from './agent'
 import { McpManager } from './mcp'
-import { runClaude } from './claude'
+import { runClaude, resolveClaude } from './claude'
 import * as zlib from 'zlib'
 import * as path from 'path'
 import * as fs from 'fs'
-import { stripFences, langFromExt, pdfStreamToText, redactSecrets, isInsecureUrl } from './pure'
+import { stripFences, langFromExt, pdfStreamToText, redactSecrets, isInsecureUrl, pickFeatured, featuredOrDefault } from './pure'
 
 // Anexo analisado: imagem (visão), texto (código/PDF/dados) ou binário (só metadados).
 type FilePart = {
@@ -70,7 +70,7 @@ const DIFF_SCHEME = 'mangaba-diff'
 const diffContents = new Map<string, string>()
 
 function currentModel(ctx: vscode.ExtensionContext): string {
-  return ctx.globalState.get<string>('mangaba.model') || cfg().model
+  return featuredOrDefault(ctx.globalState.get<string>('mangaba.model') || cfg().model)
 }
 
 /** Opções do Claude Code (motor único) apontado ao Mangaba Router. */
@@ -159,6 +159,7 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
       else if (m.type === 'openAttachment' && typeof m.data === 'string') await this.openDoc(m.data, m.lang || 'plaintext')
       else if (m.type === 'save' && m.id && m.history) this.saveConversation(m.id, m.title || 'Conversation', m.history)
       else if (m.type === 'openHistory') await this.openHistory()
+      else if (m.type === 'openSettings') await vscode.commands.executeCommand('mangaba.openSettings')
       else if (m.type === 'openFile' && m.name) await this.openWorkspaceFile(m.name, m.line)
     })
     this.updateContext()
@@ -465,7 +466,7 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
     }
   }
 
-  private async sendModels() {
+  async sendModels() {
     const wv = this.view?.webview
     if (!wv) return
     const c = cfg()
@@ -479,8 +480,8 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
         }
       } catch { /* offline */ }
     }
-    if (!ids.length) ids = [c.model]
-    wv.postMessage({ type: 'models', models: ids, current: this.model() })
+    const list = pickFeatured(ids)
+    wv.postMessage({ type: 'models', models: list.map((m) => m.id), labels: Object.fromEntries(list.map((m) => [m.id, m.label])), current: this.model() })
   }
 
   focusNew() { this.reveal(); this.view?.webview.postMessage({ type: 'clear' }) }
@@ -688,6 +689,10 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
         ? `Mangaba Router unavailable — Claude Code could not reach ${c.baseUrl}. Check your connection.`
         : (err?.message ?? String(e))
       wv.postMessage({ type: 'error', error: msg })
+      if (/key not set|401|invalid or revoked/i.test(msg)) {
+        void vscode.window.showWarningMessage(`Mangaba: ${/401|revoked/i.test(msg) ? 'the router rejected your key.' : 'add your router key to start.'}`, 'Set router key')
+          .then((b) => { if (b) void vscode.commands.executeCommand('mangaba.setApiKey') })
+      }
     }
   }
 
@@ -726,6 +731,9 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
     </button>
     <button id="export" class="icon-btn" title="Export conversation (Markdown)" aria-label="Export conversation">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.5a.75.75 0 0 1 .75.75v6.44l2.22-2.22a.75.75 0 1 1 1.06 1.06l-3.5 3.5a.75.75 0 0 1-1.06 0l-3.5-3.5a.75.75 0 1 1 1.06-1.06l2.22 2.22V2.25A.75.75 0 0 1 8 1.5ZM2.75 12a.75.75 0 0 1 .75.75v.75h9v-.75a.75.75 0 0 1 1.5 0v1.5a.75.75 0 0 1-.75.75h-10.5a.75.75 0 0 1-.75-.75v-1.5A.75.75 0 0 1 2.75 12Z"/></svg>
+    </button>
+    <button id="settings" class="icon-btn" title="Settings: router key, URL, Claude Code" aria-label="Settings">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0a8.2 8.2 0 0 1 .7.03l.37 1.9a6 6 0 0 1 1.35.56l1.6-1.08a8 8 0 0 1 1 1l-1.08 1.6c.24.42.43.87.56 1.35l1.9.37a8.2 8.2 0 0 1 0 1.4l-1.9.37a6 6 0 0 1-.56 1.35l1.08 1.6a8 8 0 0 1-1 1l-1.6-1.08a6 6 0 0 1-1.35.56L8.7 15.97a8.2 8.2 0 0 1-1.4 0l-.37-1.9a6 6 0 0 1-1.35-.56l-1.6 1.08a8 8 0 0 1-1-1l1.08-1.6a6 6 0 0 1-.56-1.35L.03 8.7a8.2 8.2 0 0 1 0-1.4l1.9-.37a6 6 0 0 1 .56-1.35L1.4 3.98a8 8 0 0 1 1-1l1.6 1.08a6 6 0 0 1 1.35-.56L7.3.03A8.2 8.2 0 0 1 8 0Zm0 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z"/></svg>
     </button>
     <button id="history" class="icon-btn" title="Saved conversations" aria-label="Saved conversations">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 3.5h12V5H2zM2 7.25h12v1.5H2zM2 11h12v1.5H2z"/></svg>
@@ -816,7 +824,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   const provider = new MangabaViewProvider(ctx)
   const mcp = new McpManager(ctx)
   ctx.subscriptions.push({ dispose: () => mcp.dispose() })
-  void loadSecretApiKey(ctx)
+  const keyLoaded = loadSecretApiKey(ctx)
 
   // Status bar: conexão ao servidor + modelo atual (clique abre o chat).
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100)
@@ -828,6 +836,12 @@ export function activate(ctx: vscode.ExtensionContext) {
     const c = cfg()
     const model = currentModel(ctx)
     const warn = new vscode.ThemeColor('statusBarItem.warningBackground')
+    status.command = 'mangaba.openChat'
+    if (!(secretApiKey || c.apiKey)) {
+      status.text = '$(key) Mangaba: set key'; status.tooltip = 'Add your Mangaba Router key (mr-…)'
+      status.backgroundColor = warn; status.command = 'mangaba.setApiKey'
+      return
+    }
     try {
       const ctl = new AbortController()
       const t = setTimeout(() => ctl.abort(), 4500)
@@ -840,7 +854,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       status.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground')
     }
   }
-  refreshStatus()
+  void keyLoaded.then(refreshStatus)
   const statusIv = setInterval(refreshStatus, 45000)
   ctx.subscriptions.push(
     { dispose: () => clearInterval(statusIv) },
@@ -862,13 +876,59 @@ export function activate(ctx: vscode.ExtensionContext) {
     vscode.commands.registerCommand('mangaba.newChat', () => provider.focusNew()),
     vscode.commands.registerCommand('mangaba.exportChat', () => provider.requestExport()),
     vscode.commands.registerCommand('mangaba.setApiKey', async () => {
+      const has = !!(secretApiKey || cfg().apiKey)
       const v = await vscode.window.showInputBox({
-        prompt: 'Mangaba server API key (stored with system encryption; empty removes it)',
-        password: true, ignoreFocusOut: true,
+        title: 'Mangaba Router key',
+        prompt: has ? 'A key is already saved. Paste a new one to replace it, or leave empty and press Enter to remove it.'
+                    : 'Paste your Mangaba Router key. It is stored in the OS keychain, never in settings.',
+        placeHolder: 'mr-…', password: true, ignoreFocusOut: true,
+        validateInput: (t) => (t && !/^mr-[A-Za-z0-9_-]{8,}$/.test(t.trim()) ? 'Router keys look like mr-… (no spaces).' : null),
       })
       if (v === undefined) return
-      if (v === '') { await ctx.secrets.delete(SECRET_KEY); secretApiKey = ''; vscode.window.showInformationMessage('Mangaba: API key removed.') }
-      else { await ctx.secrets.store(SECRET_KEY, v); secretApiKey = v; vscode.window.showInformationMessage('Mangaba: API key saved securely.') }
+      const key = v.trim()
+      if (!key) {
+        if (!has) return
+        await ctx.secrets.delete(SECRET_KEY); secretApiKey = ''
+        vscode.window.showInformationMessage('Mangaba: router key removed.')
+      } else {
+        // Confere a chave no Router antes de dar como pronta.
+        let note = ''
+        try {
+          const res = await fetch(`${cfg().baseUrl}/models`, { headers: { Authorization: `Bearer ${key}` } })
+          if (res.status === 401 || res.status === 403) {
+            const pick = await vscode.window.showWarningMessage('Mangaba: the router rejected this key (invalid or revoked).', 'Save anyway', 'Cancel')
+            if (pick !== 'Save anyway') return
+          } else if (res.ok) {
+            const d = (await res.json()) as { data?: unknown[] }
+            note = ` ${d.data?.length ?? 0} models available.`
+          }
+        } catch { note = ' (router not reachable now; key saved anyway.)' }
+        await ctx.secrets.store(SECRET_KEY, key); secretApiKey = key
+        vscode.window.showInformationMessage(`Mangaba: router key saved securely.${note}`)
+      }
+      void refreshStatus(); void provider.sendModels()
+    }),
+    vscode.commands.registerCommand('mangaba.openSettings', async () => {
+      const c = cfg()
+      const has = !!(secretApiKey || c.apiKey)
+      const claude = resolveClaude(c.claudePath)
+      type Item = vscode.QuickPickItem & { run: () => Thenable<unknown> | void }
+      const items: Item[] = [
+        { label: '$(key) Router key', description: has ? '$(pass-filled) saved in keychain' : '$(warning) not set',
+          detail: has ? 'Replace or remove your mr-… key' : 'Required: paste your mr-… key from mangabarouter.store',
+          run: () => vscode.commands.executeCommand('mangaba.setApiKey') },
+        { label: '$(server) Router URL', description: c.baseUrl,
+          run: () => vscode.commands.executeCommand('workbench.action.openSettings', 'mangaba.baseUrl') },
+        { label: '$(terminal) Claude Code', description: claude === 'claude' ? 'from PATH' : claude,
+          detail: 'Engine behind the chat. Set a custom path if it is not found.',
+          run: () => vscode.commands.executeCommand('workbench.action.openSettings', 'mangaba.claudePath') },
+        { label: '$(link-external) Get a router key', description: 'mangabarouter.store',
+          run: () => vscode.env.openExternal(vscode.Uri.parse('https://mangabarouter.store')) },
+        { label: '$(settings) All Mangaba settings',
+          run: () => vscode.commands.executeCommand('workbench.action.openSettings', '@ext:mangaba-ai.mangaba-ai') },
+      ]
+      const pick = await vscode.window.showQuickPick(items, { title: 'Mangaba AI — Settings', placeHolder: has ? 'Choose what to change' : 'Start by adding your router key' })
+      await pick?.run()
     }),
     vscode.commands.registerCommand('mangaba.explainSelection', () => {
       const ed = vscode.window.activeTextEditor

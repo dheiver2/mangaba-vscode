@@ -78,6 +78,7 @@
   const $slash = document.getElementById('slashmenu')
   const $tokens = document.getElementById('tokens')
   $history.addEventListener('click', () => vscode.postMessage({ type: 'openHistory' }))
+  document.getElementById('settings').addEventListener('click', () => vscode.postMessage({ type: 'openSettings' }))
   $ctxbtn.addEventListener('click', () => vscode.postMessage({ type: 'pickContext' }))
   $newchat.addEventListener('click', () => resetChat())
   $export.addEventListener('click', () => exportMarkdown())
@@ -550,7 +551,8 @@
       for (const id of m.models) {
         const opt = document.createElement('option')
         opt.value = id
-        opt.textContent = id
+        opt.textContent = (m.labels && m.labels[id]) || id
+        opt.title = id
         if (id === m.current) opt.selected = true
         $model.appendChild(opt)
       }

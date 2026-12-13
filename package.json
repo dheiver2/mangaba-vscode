@@ -88,7 +88,7 @@
       },
       {
         "command": "mangaba.setApiKey",
-        "title": "Set API Key (secure)",
+        "title": "Set Router Key (secure)",
         "category": "Mangaba AI",
         "icon": "$(key)"
       },
@@ -157,6 +157,12 @@
         "title": "Undo Agent Session",
         "category": "Mangaba AI",
         "icon": "$(discard)"
+      },
+      {
+        "command": "mangaba.openSettings",
+        "title": "Settings",
+        "category": "Mangaba AI",
+        "icon": "$(gear)"
       }
     ],
     "keybindings": [
@@ -184,6 +190,11 @@
           "command": "mangaba.newChat",
           "when": "view == mangaba.chatView",
           "group": "navigation"
+        },
+        {
+          "command": "mangaba.openSettings",
+          "when": "view == mangaba.chatView",
+          "group": "navigation@9"
         }
       ],
       "editor/context": [
@@ -229,26 +240,20 @@
           "type": "string",
           "default": "mangaba-titan",
           "enum": [
-            "mangaba-auto",
             "mangaba-titan",
             "mangaba-coder",
-            "mangaba-agente",
-            "mangaba-agente-rapido",
-            "mangaba-agente-hibrido",
-            "mangaba-bolt",
-            "mangaba-vl"
+            "mangaba-raciocinio",
+            "mangaba-flash",
+            "mangaba-auto"
           ],
           "enumDescriptions": [
-            "Router — picks the model per request",
             "Most capable: agents, code and vision (GPU)",
             "Code and agent specialist",
-            "General-purpose agent with tools",
-            "Fast agent for customer support",
-            "Long-context agent",
-            "Light, precise reasoning",
-            "Multimodal (text + image)"
+            "Deep reasoning for hard problems",
+            "Fastest replies",
+            "Router picks the best model per request"
           ],
-          "markdownDescription": "Initial model. The **selector at the top of the chat** lists the server's models and overrides this option.",
+          "markdownDescription": "Starting model, one of the 5 main Mangaba Router models. The **selector at the top of the chat** overrides it.",
           "order": 2
         },
         "mangaba.apiKey": {
