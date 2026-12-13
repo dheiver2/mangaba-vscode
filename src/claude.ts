@@ -25,6 +25,11 @@ export interface ClaudeOpts {
   onDelta?: (text: string) => void
   /** Modo Agente: o Claude Code usa ferramentas no workspace (cwd). */
   agent?: AgentMode
+  /** Provedor ≠ Router: variáveis prontas (providers.ts). Ausente = Mangaba Router. */
+  providerEnv?: Record<string, string>
+  providerLabel?: string
+  /** O provedor exige chave e ela não foi definida. */
+  missingKey?: boolean
 }
 
 export interface AgentMode {
@@ -191,10 +196,13 @@ export function realClaudePath(bin: string): string {
 export function claudeEnv(o: ClaudeOpts): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env }
   delete env.CLAUDECODE
-  delete env.ANTHROPIC_API_KEY
+  // Nada do terminal do usuário vaza para o motor: o provedor é o da extensão.
+  for (const k of Object.keys(env)) {
+    if (/^ANTHROPIC_/.test(k) || /^CLAUDE_CODE_USE_/.test(k) || k === 'AWS_BEARER_TOKEN_BEDROCK') delete env[k]
+  }
   const extraPath = ['/opt/homebrew/bin', '/usr/local/bin', path.join(os.homedir(), '.local/bin')]
   env.PATH = [env.PATH || '', ...extraPath].filter(Boolean).join(path.delimiter)
-  Object.assign(env, {
+  Object.assign(env, o.providerEnv ?? {
     ANTHROPIC_BASE_URL: anthropicBase(o.routerUrl),
     ANTHROPIC_AUTH_TOKEN: o.apiKey,
     ANTHROPIC_MODEL: o.model,
@@ -202,6 +210,7 @@ export function claudeEnv(o: ClaudeOpts): NodeJS.ProcessEnv {
     ANTHROPIC_DEFAULT_SONNET_MODEL: o.model,
     ANTHROPIC_DEFAULT_HAIKU_MODEL: o.model,
     ANTHROPIC_SMALL_FAST_MODEL: o.model,
+  }, {
     API_TIMEOUT_MS: '600000',
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     DISABLE_AUTOUPDATER: '1',
@@ -234,7 +243,10 @@ export function runClaude(messages: InMsg[], o: ClaudeOpts): Promise<string> {
   } else if (system) args.push('--system-prompt', system)
 
   return new Promise((resolve, reject) => {
-    if (!o.apiKey) { reject(new Error('Mangaba Router key not set. Run "Mangaba AI: Set API Key (secure)".')); return }
+    if (o.providerEnv ? o.missingKey : !o.apiKey) {
+      reject(new Error(`${o.providerLabel || 'Mangaba Router'} key not set. Open Mangaba settings (gear icon) to add it.`)); return
+    }
+    if (!o.model) { reject(new Error(`No model selected for ${o.providerLabel || 'this provider'}. Open Mangaba settings (gear icon) → Model.`)); return }
     if (o.signal?.aborted) { reject(abortError()); return }
     const bin = resolveClaude(o.claudePath)
     const env = claudeEnv(o)

@@ -3,6 +3,30 @@
 All notable changes to **Mangaba AI for VS Code** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.15.0] — 2026-12-13
+
+### Highlights
+**Any provider behind Claude Code.** The gear menu now offers 18 providers: Mangaba Router, the Anthropic API, a Claude subscription, Bedrock, Vertex, Foundry, OpenRouter, Vercel AI Gateway, DeepSeek, Kimi, GLM (Z.ai and Zhipu), MiniMax, Qwen, Grok, Ollama, LM Studio and any custom Anthropic-compatible endpoint.
+
+### Added
+- **Select Provider**: a grouped picker, plus a guided setup that asks only for what is missing (key, endpoint, region or project) and validates the key against the provider.
+- **Live model lists** for each provider (OpenRouter, Vercel, Anthropic, DeepSeek, Kimi, GLM, Qwen, Grok, Ollama, LM Studio, custom), shown in the chat selector and in **Select Model**. Any model ID can also be typed.
+- One key per provider, each stored in the OS keychain. Endpoint, region and model are remembered per provider.
+- **Claude subscription**: sign in with your Claude account (`claude auth login`) from the gear menu; the menu shows the signed-in account.
+- Native cloud setup: Bedrock (region, profile, optional Bedrock API key), Vertex (project, region) and Foundry (resource, optional key).
+- A clear message when Ollama or LM Studio is not running, instead of the engine's generic model error.
+- Status bar and gear menu show the active provider, model and anything still missing.
+
+### Changed
+- Variables like `ANTHROPIC_*` and `CLAUDE_CODE_USE_*` from the user's terminal are no longer passed to the engine, so the provider chosen in the extension always wins.
+- `mangaba.agentModel` applies to Mangaba Router only; other providers use their selected model.
+
+### Fixed
+- **The agent's headless Chrome no longer stays open.** `mcp-navegador` starts a separate watchdog that closes Chrome when the server exits for any reason, including SIGKILL. It now also handles SIGINT and SIGHUP.
+
+### Verified
+- End to end through Claude Code: Mangaba Router, the custom-endpoint path and local Ollama all returned real answers. The Anthropic API, OpenRouter and DeepSeek returned their own authentication errors with test keys, and Bedrock went to the AWS credential chain, so each request reached the right provider. Terminal variables did not leak, and Chrome closed even after a SIGKILL.
+
 ## [0.14.1] — 2026-12-13
 
 ### Added
@@ -211,6 +235,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Added
 - First release: streaming chat in the Activity Bar and Explain Selection.
 
+[0.15.0]: https://github.com/dheiver2/mangaba-vscode/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/dheiver2/mangaba-vscode/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/dheiver2/mangaba-vscode/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/dheiver2/mangaba-vscode/compare/v0.12.0...v0.13.0

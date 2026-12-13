@@ -2,8 +2,10 @@ import * as vscode from 'vscode'
 import { CodeIndex } from './rag'
 import { AgentRunner } from './agent'
 import { McpManager } from './mcp'
+import { PROVIDERS, PROVIDER_GROUPS, DEFAULT_PROVIDER, getProvider, effectiveBase, missingSetup, providerEnv, modelsRequest, parseModelList, normalizeBase, ProviderDef, ProviderState, FieldKey } from './providers'
 import { runClaude, resolveClaude, AgentMode, claudeVersion, latestClaudeVersion, realClaudePath } from './claude'
 import * as os from 'os'
+import { execFile } from 'child_process'
 import * as zlib from 'zlib'
 import * as path from 'path'
 import * as fs from 'fs'
@@ -71,17 +73,44 @@ function lastUserText(history: Msg[]): string {
 const DIFF_SCHEME = 'mangaba-diff'
 const diffContents = new Map<string, string>()
 
+let extCtx: vscode.ExtensionContext | undefined
+
+/** Provedor ativo (setting mangaba.provider) e o estado salvo dele. */
+function activeProvider() {
+  const def = getProvider(vscode.workspace.getConfiguration('mangaba').get<string>('provider') || DEFAULT_PROVIDER)
+  const all = extCtx?.globalState.get<Record<string, ProviderState>>('mangaba.providers') || {}
+  const state: ProviderState = { ...(all[def.id] || {}) }
+  if (def.id === DEFAULT_PROVIDER) state.baseUrl = cfg().baseUrl
+  return { def, state, key: keyFor(def.id), isRouter: def.id === DEFAULT_PROVIDER }
+}
+
+async function saveProviderState(id: string, patch: ProviderState) {
+  if (!extCtx) return
+  const all = extCtx.globalState.get<Record<string, ProviderState>>('mangaba.providers') || {}
+  const cur = all[id] || {}
+  all[id] = { ...cur, ...patch, fields: { ...(cur.fields || {}), ...(patch.fields || {}) } }
+  await extCtx.globalState.update('mangaba.providers', all)
+}
+
 function currentModel(ctx: vscode.ExtensionContext): string {
+  const a = activeProvider()
+  if (!a.isRouter) return a.state.model || a.def.defaults[0] || ''
   return featuredOrDefault(ctx.globalState.get<string>('mangaba.model') || cfg().model)
 }
 
 /** Opções do Claude Code (motor único) apontado ao Mangaba Router. */
 function claudeOpts(model: string, extra: { maxOutputTokens?: number; signal?: AbortSignal; onDelta?: (t: string) => void; agent?: AgentMode } = {}) {
   const c = cfg()
+  const a = activeProvider()
   return {
     routerUrl: c.baseUrl, apiKey: secretApiKey || c.apiKey, model,
     claudePath: c.claudePath, cwd: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
-    maxOutputTokens: c.maxTokens, maxContextTokens: c.maxContextTokens || undefined, ...extra,
+    maxOutputTokens: c.maxTokens, maxContextTokens: c.maxContextTokens || undefined,
+    ...(a.isRouter ? {} : {
+      providerEnv: providerEnv(a.def, a.state, a.key, model), providerLabel: a.def.label,
+      missingKey: !!a.def.keyRequired && !a.key,
+    }),
+    ...extra,
   }
 }
 
@@ -106,8 +135,17 @@ interface SavedConv { id: string; title: string; messages: Msg[]; ts: number }
 // setting legada. Cache síncrono carregado no activate e no comando setApiKey.
 let secretApiKey = ''
 const SECRET_KEY = 'mangaba.apiKey'
+const providerKeys: Record<string, string> = {}
+const secretName = (id: string) => (id === DEFAULT_PROVIDER ? SECRET_KEY : `mangaba.key.${id}`)
+function keyFor(id: string): string {
+  return id === DEFAULT_PROVIDER ? (secretApiKey || cfg().apiKey) : (providerKeys[id] || '')
+}
 async function loadSecretApiKey(ctx: vscode.ExtensionContext) {
   try { secretApiKey = (await ctx.secrets.get(SECRET_KEY)) || '' } catch { secretApiKey = '' }
+  for (const p of PROVIDERS) {
+    if (p.id === DEFAULT_PROVIDER || !p.keyEnv) continue
+    try { providerKeys[p.id] = (await ctx.secrets.get(secretName(p.id))) || '' } catch { /* sem chave */ }
+  }
   // Migra a setting antiga (texto plano) para o SecretStorage, uma vez.
   const legacy = vscode.workspace.getConfiguration('mangaba').get<string>('apiKey') || ''
   if (legacy && !secretApiKey) {
@@ -142,6 +180,34 @@ function readProjectMemory(root: string): { file: string; text: string } | null 
 /** Workspace vazio (ignora arquivos ocultos e README): sugere template. */
 function isWorkspaceEmpty(root: string): boolean {
   try { return fs.readdirSync(root).filter((n) => !n.startsWith('.') && !/^readme(\.md)?$/i.test(n)).length === 0 } catch { return false }
+}
+
+/** Servidor local (Ollama/LM Studio) fora do ar: mensagem clara em vez do erro genérico do motor. */
+async function localServerDown(): Promise<string | null> {
+  const a = activeProvider()
+  if (a.def.group !== 'Local') return null
+  const base = effectiveBase(a.def, a.state)
+  try { await fetch(base, { signal: AbortSignal.timeout(2000) }); return null }
+  catch { return `${a.def.label} is not running at ${base}. Start it (${a.def.id === 'ollama' ? '`ollama serve`' : 'LM Studio → Developer → Start server'}) or pick another provider in the gear menu.` }
+}
+
+/** Login da conta Claude (assinatura). */
+function claudeAuthStatus(): Promise<{ loggedIn: boolean; email?: string }> {
+  return new Promise((resolve) => {
+    execFile(resolveClaude(cfg().claudePath), ['auth', 'status'], { timeout: 8000 }, (_e, out) => {
+      try { const j = JSON.parse(String(out)); resolve({ loggedIn: !!j.loggedIn, email: j.email || j.account?.email }) } catch { resolve({ loggedIn: false }) }
+    })
+  })
+}
+
+/** Modelos ao vivo do provedor (vazio se offline ou sem lista). */
+async function fetchProviderModels(p: ProviderDef, s: ProviderState, key: string): Promise<string[]> {
+  const req = modelsRequest(p, s, key)
+  if (!req) return []
+  try {
+    const r = await fetch(req.url, { headers: req.headers, signal: AbortSignal.timeout(8000) })
+    return r.ok ? parseModelList(await r.json()) : []
+  } catch { return [] }
 }
 
 /** Garante que o Chrome headless do agente não fique aberto (CDP Browser.close). */
@@ -186,7 +252,11 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
       if (m.type === 'send' && m.history) await (m.agent ? this.streamAgent(m.history, m.conv || 'default') : this.stream(m.history))
       else if (m.type === 'stop') this.abort?.abort()
       else if (m.type === 'getModels') await this.sendModels()
-      else if (m.type === 'setModel' && m.model) await this.ctx.globalState.update('mangaba.model', m.model)
+      else if (m.type === 'setModel' && m.model) {
+        const a = activeProvider()
+        if (a.isRouter) await this.ctx.globalState.update('mangaba.model', m.model)
+        else await saveProviderState(a.def.id, { model: m.model })
+      }
       else if (m.type === 'apply' && typeof m.code === 'string') await this.applyCode(m.code, m.mode)
       else if (m.type === 'getContext') this.updateContext()
       else if (m.type === 'pickContext') await this.pickContext()
@@ -507,6 +577,13 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
     const wv = this.view?.webview
     if (!wv) return
     const c = cfg()
+    const a = activeProvider()
+    if (!a.isRouter) {
+      const cur = this.model()
+      const ids = [...new Set([cur, ...(await fetchProviderModels(a.def, a.state, a.key)), ...a.def.defaults].filter(Boolean))]
+      wv.postMessage({ type: 'models', models: ids, labels: Object.fromEntries(ids.map((i) => [i, i])), current: cur })
+      return
+    }
     let ids: string[] = []
     if (c.baseUrl) {
       try {
@@ -735,10 +812,11 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
         },
       },
     } : undefined
-    const model = featuredOrDefault((vc.get<string>('agentModel') || '').trim() || this.model())
+    const model = activeProvider().isRouter ? featuredOrDefault((vc.get<string>('agentModel') || '').trim() || this.model()) : this.model()
 
     this.abort?.abort()
     this.abort = new AbortController()
+    { const down = await localServerDown(); if (down) { wv.postMessage({ type: 'error', error: down }); return } }
     const snap = path.join(os.tmpdir(), `mangaba-snap-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jsonl`)
     const hook = `ELECTRON_RUN_AS_NODE=1 "${process.execPath}" "${path.join(extPath, 'resources', 'snapshot-hook.cjs')}"`
     const rel = (f: unknown) => (typeof f === 'string' ? (path.isAbsolute(f) ? path.relative(rootPath, f) : f) : '')
@@ -846,15 +924,17 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
   private async stream(history: Msg[]) {
     const wv = this.view?.webview
     if (!wv) return
-    const c = cfg()
-    if (!c.baseUrl) { wv.postMessage({ type: 'error', error: 'Set mangaba.baseUrl in the settings.' }); return }
-    if (isInsecureUrl(c.baseUrl)) {
-      wv.postMessage({ type: 'error', error: 'Blocked: mangaba.baseUrl uses unencrypted http:// outside localhost. Use https:// (your code would travel in plain text).' })
+    const pa = activeProvider()
+    const endpoint = pa.def.native ? pa.def.label : effectiveBase(pa.def, pa.state)
+    if (!pa.def.native && !endpoint) { wv.postMessage({ type: 'error', error: `Set the ${pa.def.label} endpoint in Mangaba settings (gear icon).` }); return }
+    if (!pa.def.native && isInsecureUrl(endpoint)) {
+      wv.postMessage({ type: 'error', error: 'Blocked: the endpoint uses unencrypted http:// outside localhost. Use https:// (your code would travel in plain text).' })
       return
     }
 
     this.abort?.abort()
     this.abort = new AbortController()
+    { const down = await localServerDown(); if (down) { wv.postMessage({ type: 'error', error: down }); return } }
 
     try {
       const messages = (await this.withContext(history)) as Parameters<typeof runClaude>[0]
@@ -869,11 +949,11 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
       const code = err?.cause?.code || ''
       const offline = /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|fetch failed/i.test(code + ' ' + (err?.message || ''))
       const msg = offline
-        ? `Mangaba Router unavailable — Claude Code could not reach ${c.baseUrl}. Check your connection.`
+        ? `${pa.def.label} unavailable — Claude Code could not reach ${endpoint}. Check your connection${pa.def.group === 'Local' ? ' and that the local server is running' : ''}.`
         : (err?.message ?? String(e))
       wv.postMessage({ type: 'error', error: msg })
       if (/key not set|401|invalid or revoked/i.test(msg)) {
-        void vscode.window.showWarningMessage(`Mangaba: ${/401|revoked/i.test(msg) ? 'the router rejected your key.' : 'add your router key to start.'}`, 'Set router key')
+        void vscode.window.showWarningMessage(`Mangaba: ${/401|revoked/i.test(msg) ? `${pa.def.label} rejected your key.` : `add your ${pa.def.label} key to start.`}`, 'Set key')
           .then((b) => { if (b) void vscode.commands.executeCommand('mangaba.setApiKey') })
       }
     }
@@ -915,7 +995,7 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
     <button id="export" class="icon-btn" title="Export conversation (Markdown)" aria-label="Export conversation">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.5a.75.75 0 0 1 .75.75v6.44l2.22-2.22a.75.75 0 1 1 1.06 1.06l-3.5 3.5a.75.75 0 0 1-1.06 0l-3.5-3.5a.75.75 0 1 1 1.06-1.06l2.22 2.22V2.25A.75.75 0 0 1 8 1.5ZM2.75 12a.75.75 0 0 1 .75.75v.75h9v-.75a.75.75 0 0 1 1.5 0v1.5a.75.75 0 0 1-.75.75h-10.5a.75.75 0 0 1-.75-.75v-1.5A.75.75 0 0 1 2.75 12Z"/></svg>
     </button>
-    <button id="settings" class="icon-btn" title="Settings: router key, URL, Claude Code" aria-label="Settings">
+    <button id="settings" class="icon-btn" title="Settings: provider, key, model, Claude Code" aria-label="Settings">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0a8.2 8.2 0 0 1 .7.03l.37 1.9a6 6 0 0 1 1.35.56l1.6-1.08a8 8 0 0 1 1 1l-1.08 1.6c.24.42.43.87.56 1.35l1.9.37a8.2 8.2 0 0 1 0 1.4l-1.9.37a6 6 0 0 1-.56 1.35l1.08 1.6a8 8 0 0 1-1 1l-1.6-1.08a6 6 0 0 1-1.35.56L8.7 15.97a8.2 8.2 0 0 1-1.4 0l-.37-1.9a6 6 0 0 1-1.35-.56l-1.6 1.08a8 8 0 0 1-1-1l1.08-1.6a6 6 0 0 1-.56-1.35L.03 8.7a8.2 8.2 0 0 1 0-1.4l1.9-.37a6 6 0 0 1 .56-1.35L1.4 3.98a8 8 0 0 1 1-1l1.6 1.08a6 6 0 0 1 1.35-.56L7.3.03A8.2 8.2 0 0 1 8 0Zm0 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z"/></svg>
     </button>
     <button id="history" class="icon-btn" title="Saved conversations" aria-label="Saved conversations">
@@ -1007,6 +1087,7 @@ function getNonce() {
 }
 
 export function activate(ctx: vscode.ExtensionContext) {
+  extCtx = ctx
   const provider = new MangabaViewProvider(ctx)
   const mcp = new McpManager(ctx)
   ctx.subscriptions.push({ dispose: () => mcp.dispose() })
@@ -1019,24 +1100,26 @@ export function activate(ctx: vscode.ExtensionContext) {
   status.show()
   ctx.subscriptions.push(status)
   const refreshStatus = async () => {
-    const c = cfg()
     const model = currentModel(ctx)
+    const pa = activeProvider()
     const warn = new vscode.ThemeColor('statusBarItem.warningBackground')
     status.command = 'mangaba.openChat'
-    if (!(secretApiKey || c.apiKey)) {
-      status.text = '$(key) Mangaba: set key'; status.tooltip = 'Add your Mangaba Router key (mr-…)'
-      status.backgroundColor = warn; status.command = 'mangaba.setApiKey'
+    const missing = missingSetup(pa.def, pa.state, pa.key)
+    if (missing.length) {
+      status.text = missing[0] === 'key' ? '$(key) Mangaba: set key' : '$(gear) Mangaba: finish setup'
+      status.tooltip = `${pa.def.label}: missing ${missing.join(', ')}`
+      status.backgroundColor = warn; status.command = 'mangaba.openSettings'
       return
     }
+    const where = pa.def.native ? pa.def.label : effectiveBase(pa.def, pa.state)
+    const req = modelsRequest(pa.def, pa.state, pa.key)
+    if (!req) { status.text = '$(sparkle) Mangaba'; status.tooltip = `${pa.def.label} · ${model}`; status.backgroundColor = undefined; return }
     try {
-      const ctl = new AbortController()
-      const t = setTimeout(() => ctl.abort(), 4500)
-      const res = await fetch(`${c.baseUrl}/models`, { headers: authHeaders(c), signal: ctl.signal })
-      clearTimeout(t)
-      if (res.ok) { status.text = '$(sparkle) Mangaba'; status.tooltip = `Connected · ${model}\n${c.baseUrl}`; status.backgroundColor = undefined }
-      else { status.text = '$(error) Mangaba'; status.tooltip = `HTTP ${res.status} · ${c.baseUrl}`; status.backgroundColor = warn }
+      const res = await fetch(req.url, { headers: req.headers, signal: AbortSignal.timeout(4500) })
+      if (res.ok) { status.text = '$(sparkle) Mangaba'; status.tooltip = `Connected · ${pa.def.label} · ${model}\n${where}`; status.backgroundColor = undefined }
+      else { status.text = '$(error) Mangaba'; status.tooltip = `HTTP ${res.status} · ${pa.def.label} · ${where}`; status.backgroundColor = warn }
     } catch {
-      status.text = '$(error) Mangaba'; status.tooltip = `Server offline · ${c.baseUrl}`
+      status.text = '$(error) Mangaba'; status.tooltip = `Offline · ${pa.def.label} · ${where}`
       status.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground')
     }
   }
@@ -1053,7 +1136,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   const statusIv = setInterval(refreshStatus, 45000)
   ctx.subscriptions.push(
     { dispose: () => clearInterval(statusIv) },
-    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('mangaba')) refreshStatus() }),
+    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('mangaba')) { void refreshStatus(); if (e.affectsConfiguration('mangaba.provider')) void provider.sendModels() } }),
   )
 
   ctx.subscriptions.push(
@@ -1070,38 +1153,124 @@ export function activate(ctx: vscode.ExtensionContext) {
       vscode.commands.executeCommand('mangaba.chatView.focus')),
     vscode.commands.registerCommand('mangaba.newChat', () => provider.focusNew()),
     vscode.commands.registerCommand('mangaba.exportChat', () => provider.requestExport()),
-    vscode.commands.registerCommand('mangaba.setApiKey', async () => {
-      const has = !!(secretApiKey || cfg().apiKey)
+    vscode.commands.registerCommand('mangaba.setApiKey', async (forId?: string) => {
+      const pa = activeProvider()
+      const def = forId ? getProvider(forId) : pa.def
+      if (!def.keyEnv) { vscode.window.showInformationMessage(`Mangaba: ${def.label} does not use an API key.`); return }
+      const has = !!keyFor(def.id)
       const v = await vscode.window.showInputBox({
-        title: 'Mangaba Router key',
-        prompt: has ? 'A key is already saved. Paste a new one to replace it, or leave empty and press Enter to remove it.'
-                    : 'Paste your Mangaba Router key. It is stored in the OS keychain, never in settings.',
-        placeHolder: 'mr-…', password: true, ignoreFocusOut: true,
-        validateInput: (t) => (t && !/^mr-[A-Za-z0-9_-]{8,}$/.test(t.trim()) ? 'Router keys look like mr-… (no spaces).' : null),
+        title: `${def.label} — API key`,
+        prompt: (has ? 'A key is already saved. Paste a new one to replace it, or leave empty and press Enter to remove it.'
+                     : `Paste your ${def.label} key.`) + ' Stored in the OS keychain, never in settings.',
+        placeHolder: def.keyHint || 'API key', password: true, ignoreFocusOut: true,
+        validateInput: (t) => (t && def.keyPattern && !def.keyPattern.test(t.trim()) ? `${def.label} keys look like ${def.keyHint} (no spaces).` : null),
       })
-      if (v === undefined) return
+      if (v === undefined) return false
       const key = v.trim()
       if (!key) {
-        if (!has) return
-        await ctx.secrets.delete(SECRET_KEY); secretApiKey = ''
-        vscode.window.showInformationMessage('Mangaba: router key removed.')
+        if (!has) return false
+        await ctx.secrets.delete(secretName(def.id))
+        if (def.id === DEFAULT_PROVIDER) secretApiKey = ''; else providerKeys[def.id] = ''
+        vscode.window.showInformationMessage(`Mangaba: ${def.label} key removed.`)
       } else {
-        // Confere a chave no Router antes de dar como pronta.
         let note = ''
-        try {
-          const res = await fetch(`${cfg().baseUrl}/models`, { headers: { Authorization: `Bearer ${key}` } })
-          if (res.status === 401 || res.status === 403) {
-            const pick = await vscode.window.showWarningMessage('Mangaba: the router rejected this key (invalid or revoked).', 'Save anyway', 'Cancel')
-            if (pick !== 'Save anyway') return
-          } else if (res.ok) {
-            const d = (await res.json()) as { data?: unknown[] }
-            note = ` ${d.data?.length ?? 0} models available.`
-          }
-        } catch { note = ' (router not reachable now; key saved anyway.)' }
-        await ctx.secrets.store(SECRET_KEY, key); secretApiKey = key
-        vscode.window.showInformationMessage(`Mangaba: router key saved securely.${note}`)
+        const all = ctx.globalState.get<Record<string, ProviderState>>('mangaba.providers') || {}
+        const st = def.id === DEFAULT_PROVIDER ? { baseUrl: cfg().baseUrl } : (all[def.id] || {})
+        const req = def.modelsAuth && def.modelsAuth !== 'none' ? modelsRequest(def, st, key) : null
+        if (req) {
+          try {
+            const res = await fetch(req.url, { headers: req.headers, signal: AbortSignal.timeout(8000) })
+            if (res.status === 401 || res.status === 403) {
+              const pick = await vscode.window.showWarningMessage(`Mangaba: ${def.label} rejected this key (invalid or revoked).`, 'Save anyway', 'Cancel')
+              if (pick !== 'Save anyway') return false
+            } else if (res.ok) note = ` ${parseModelList(await res.json()).length} models available.`
+          } catch { note = ' (not reachable now; key saved anyway.)' }
+        }
+        await ctx.secrets.store(secretName(def.id), key)
+        if (def.id === DEFAULT_PROVIDER) secretApiKey = key; else providerKeys[def.id] = key
+        vscode.window.showInformationMessage(`Mangaba: ${def.label} key saved securely.${note}`)
       }
       void refreshStatus(); void provider.sendModels()
+      return true
+    }),
+    vscode.commands.registerCommand('mangaba.selectModel', async () => {
+      const pa = activeProvider()
+      if (pa.isRouter) { vscode.commands.executeCommand('mangaba.chatView.focus'); vscode.window.showInformationMessage('Mangaba: pick the Router model in the chat selector.'); return }
+      const cur = currentModel(ctx)
+      const live = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Mangaba: loading ${pa.def.label} models…` },
+        () => fetchProviderModels(pa.def, pa.state, pa.key))
+      const ids = [...new Set([...live, ...pa.def.defaults])]
+      type It = vscode.QuickPickItem & { id?: string }
+      const items: It[] = [
+        { label: '$(edit) Type a model ID…', description: pa.def.native ? 'e.g. opus, sonnet, haiku or a full model ID' : 'any model the endpoint serves' },
+        ...ids.map((id) => ({ label: id, id, description: id === cur ? '$(check) current' : '' })),
+      ]
+      const pick = await vscode.window.showQuickPick(items, { title: `${pa.def.label} — model`, placeHolder: live.length ? `${live.length} models from ${pa.def.label}` : 'No live list here — type the model ID', matchOnDescription: true })
+      if (!pick) return false
+      let id = pick.id
+      if (!id) id = (await vscode.window.showInputBox({ title: `${pa.def.label} — model ID`, value: cur, ignoreFocusOut: true }))?.trim()
+      if (!id) return false
+      await saveProviderState(pa.def.id, { model: id })
+      void refreshStatus(); void provider.sendModels()
+      vscode.window.showInformationMessage(`Mangaba: using ${pa.def.label} · ${id}.`)
+      return true
+    }),
+    vscode.commands.registerCommand('mangaba.configureProvider', async () => {
+      const pa = activeProvider()
+      const def = pa.def
+      if (def.editableUrl && !pa.isRouter) {
+        const v = await vscode.window.showInputBox({ title: `${def.label} — endpoint`, prompt: 'Anthropic Messages-compatible base URL (without /v1/messages)',
+          value: effectiveBase(def, pa.state), placeHolder: 'http://localhost:4000', ignoreFocusOut: true })
+        if (v === undefined) return false
+        await saveProviderState(def.id, { baseUrl: normalizeBase(v) })
+      }
+      for (const f of def.fields || []) {
+        const v = await vscode.window.showInputBox({ title: `${def.label} — ${f.label}`, value: pa.state.fields?.[f.key] || f.default || '', placeHolder: f.placeholder, ignoreFocusOut: true })
+        if (v === undefined) return false
+        await saveProviderState(def.id, { fields: { [f.key]: v.trim() } as Partial<Record<FieldKey, string>> })
+      }
+      void refreshStatus(); void provider.sendModels()
+      return true
+    }),
+    vscode.commands.registerCommand('mangaba.signInClaude', async () => {
+      const t = vscode.window.createTerminal({ name: 'Mangaba · Claude sign-in' })
+      t.show(); t.sendText(`"${resolveClaude(cfg().claudePath)}" auth login`)
+    }),
+    vscode.commands.registerCommand('mangaba.selectProvider', async () => {
+      const curId = activeProvider().def.id
+      type It = vscode.QuickPickItem & { id?: string }
+      const items: It[] = []
+      for (const g of PROVIDER_GROUPS) {
+        items.push({ label: g, kind: vscode.QuickPickItemKind.Separator })
+        for (const p of PROVIDERS.filter((x) => x.group === g)) {
+          const ready = !p.keyEnv || !p.keyRequired || !!keyFor(p.id)
+          items.push({ id: p.id, label: `${p.id === curId ? '$(check) ' : ''}${p.label}`, detail: p.detail,
+            description: p.id === curId ? 'current' : (p.keyRequired && ready ? '$(key) key saved' : '') })
+        }
+      }
+      const pick = await vscode.window.showQuickPick(items, { title: 'Mangaba AI — provider behind Claude Code', placeHolder: 'Claude Code runs every request; choose who serves the model', matchOnDetail: true })
+      if (!pick?.id) return
+      await vscode.workspace.getConfiguration('mangaba').update('provider', pick.id, vscode.ConfigurationTarget.Global)
+      // Assistente: só pergunta o que falta.
+      const pa = activeProvider()
+      let miss = missingSetup(pa.def, pa.state, pa.key)
+      if (miss.some((m) => m === 'endpoint' || (pa.def.fields || []).some((f) => f.key === m))) {
+        if (!(await vscode.commands.executeCommand('mangaba.configureProvider'))) return
+      }
+      if (activeProvider().def.keyRequired && !activeProvider().key) {
+        if (!(await vscode.commands.executeCommand('mangaba.setApiKey'))) return
+      }
+      if (pa.def.login) {
+        const st = await claudeAuthStatus()
+        if (!st.loggedIn && (await vscode.window.showInformationMessage('Mangaba: sign in with your Claude account to use your subscription.', 'Sign in')) === 'Sign in') {
+          void vscode.commands.executeCommand('mangaba.signInClaude')
+        }
+      }
+      const after = activeProvider()
+      miss = missingSetup(after.def, after.state, after.key)
+      if (!after.isRouter && (miss.includes('model') || !after.def.native)) await vscode.commands.executeCommand('mangaba.selectModel')
+      void refreshStatus(); void provider.sendModels()
+      vscode.window.showInformationMessage(`Mangaba: provider set to ${after.def.label}.`)
     }),
     vscode.commands.registerCommand('mangaba.newProject', async () => {
       const root = vscode.workspace.workspaceFolders?.[0]
@@ -1130,32 +1299,49 @@ export function activate(ctx: vscode.ExtensionContext) {
     }),
     vscode.commands.registerCommand('mangaba.openSettings', async () => {
       const c = cfg()
-      const has = !!(secretApiKey || c.apiKey)
+      const pa = activeProvider()
+      const def = pa.def
       const claude = resolveClaude(c.claudePath)
-      const [ver, latest] = await Promise.all([claudeVersion(claude), latestClaudeVersion()])
+      const [ver, latest, auth] = await Promise.all([claudeVersion(claude), latestClaudeVersion(), def.login ? claudeAuthStatus() : Promise.resolve(null)])
       const outdated = !!(ver && latest && compareVersions(ver, latest) < 0)
       const tooOld = !!(ver && compareVersions(ver, MIN_CLAUDE_VERSION) < 0)
-      type Item = vscode.QuickPickItem & { run: () => Thenable<unknown> | void }
+      const miss = missingSetup(def, pa.state, pa.key)
+      const model = currentModel(ctx)
+      type Item = vscode.QuickPickItem & { run?: () => Thenable<unknown> | void }
+      const sep = (label: string): Item => ({ label, kind: vscode.QuickPickItemKind.Separator })
       const items: Item[] = [
-        { label: '$(key) Router key', description: has ? '$(pass-filled) saved in keychain' : '$(warning) not set',
-          detail: has ? 'Replace or remove your mr-… key' : 'Required: paste your mr-… key from mangabarouter.store',
-          run: () => vscode.commands.executeCommand('mangaba.setApiKey') },
-        { label: '$(server) Router URL', description: c.baseUrl,
-          run: () => vscode.commands.executeCommand('workbench.action.openSettings', 'mangaba.baseUrl') },
+        sep('Provider'),
+        { label: '$(plug) Provider', description: def.label + (miss.length ? ` $(warning) missing ${miss.join(', ')}` : ' $(pass-filled)'),
+          detail: `${PROVIDERS.length} options: Mangaba Router, Anthropic, Claude subscription, Bedrock, Vertex, Foundry, OpenRouter, Vercel, DeepSeek, Kimi, GLM, MiniMax, Qwen, Grok, Ollama, LM Studio, custom`,
+          run: () => vscode.commands.executeCommand('mangaba.selectProvider') },
+      ]
+      if (def.keyEnv) items.push({ label: `$(key) ${def.label} key`, description: pa.key ? '$(pass-filled) saved in keychain' : def.keyRequired ? '$(warning) not set' : 'optional',
+        detail: pa.key ? 'Replace or remove the key' : def.keyHint ? `Paste your ${def.keyHint} key` : undefined,
+        run: () => vscode.commands.executeCommand('mangaba.setApiKey') })
+      if (def.login) items.push({ label: '$(account) Claude account', description: auth?.loggedIn ? `$(pass-filled) signed in${auth.email ? ' · ' + auth.email : ''}` : '$(warning) not signed in',
+        detail: 'Uses your Claude Pro / Max / Team plan', run: () => vscode.commands.executeCommand('mangaba.signInClaude') })
+      if (pa.isRouter) items.push({ label: '$(server) Router URL', description: c.baseUrl,
+        run: () => vscode.commands.executeCommand('workbench.action.openSettings', 'mangaba.baseUrl') })
+      else if (def.editableUrl || def.fields?.length) items.push({ label: def.fields?.length ? '$(cloud) Region and project' : '$(server) Endpoint',
+        description: def.fields?.length ? def.fields.map((f) => pa.state.fields?.[f.key] || f.default || '—').join(' · ') : (effectiveBase(def, pa.state) || '$(warning) not set'),
+        run: () => vscode.commands.executeCommand('mangaba.configureProvider') })
+      items.push({ label: '$(symbol-misc) Model', description: model || '$(warning) not set',
+        detail: pa.isRouter ? 'Titan, Coder, Raciocínio, Flash, Auto — pick in the chat selector' : 'Live list from the provider, or type any model ID',
+        run: () => vscode.commands.executeCommand('mangaba.selectModel') })
+      if (def.keyUrl) items.push({ label: '$(link-external) ' + (def.keyEnv ? `Get a ${def.label} key` : `Open ${def.label}`), description: def.keyUrl.replace(/^https?:\/\//, ''),
+        run: () => vscode.env.openExternal(vscode.Uri.parse(def.keyUrl!)) })
+      items.push(sep('Engine'),
         { label: '$(terminal) Claude Code',
           description: !ver ? '$(error) not found' : `v${ver}` + (tooOld ? ` $(warning) below tested ${MIN_CLAUDE_VERSION}` : outdated ? ` $(arrow-up) ${latest} available` : latest ? ' $(pass-filled) up to date' : ''),
           detail: !ver ? 'Install Claude Code, or set its path (mangaba.claudePath).' : `Engine behind chat and Agent mode · ${claude}`,
-          run: () => vscode.commands.executeCommand('workbench.action.openSettings', 'mangaba.claudePath') },
-        ...(!ver || outdated || tooOld ? [{ label: !ver ? '$(cloud-download) Install Claude Code' : '$(cloud-download) Update Claude Code',
-          description: latest ? `to v${latest}` : '', detail: 'Runs in a terminal so you can follow it',
-          run: () => vscode.commands.executeCommand('mangaba.updateClaude') }] : []),
-        { label: '$(link-external) Get a router key', description: 'mangabarouter.store',
-          run: () => vscode.env.openExternal(vscode.Uri.parse('https://mangabarouter.store')) },
-        { label: '$(settings) All Mangaba settings',
-          run: () => vscode.commands.executeCommand('workbench.action.openSettings', '@ext:mangaba-ai.mangaba-ai') },
-      ]
-      const pick = await vscode.window.showQuickPick(items, { title: 'Mangaba AI — Settings', placeHolder: has ? 'Choose what to change' : 'Start by adding your router key' })
-      await pick?.run()
+          run: () => vscode.commands.executeCommand('workbench.action.openSettings', 'mangaba.claudePath') })
+      if (!ver || outdated || tooOld) items.push({ label: !ver ? '$(cloud-download) Install Claude Code' : '$(cloud-download) Update Claude Code',
+        description: latest ? `to v${latest}` : '', detail: 'Runs in a terminal so you can follow it',
+        run: () => vscode.commands.executeCommand('mangaba.updateClaude') })
+      items.push({ label: '$(settings) All Mangaba settings',
+        run: () => vscode.commands.executeCommand('workbench.action.openSettings', '@ext:mangaba-ai.mangaba-ai') })
+      const pick = await vscode.window.showQuickPick(items, { title: `Mangaba AI — Settings · ${def.label}`, placeHolder: miss.length ? `Finish setting up ${def.label}` : 'Choose what to change' })
+      await pick?.run?.()
     }),
     vscode.commands.registerCommand('mangaba.explainSelection', () => {
       const ed = vscode.window.activeTextEditor

@@ -2,7 +2,7 @@
   "name": "mangaba-ai",
   "displayName": "Mangaba AI",
   "description": "AI pair programmer powered by Claude Code on Mangaba Router: chat, autonomous agent with diff review and rollback, inline edits, PDF/image analysis, local RAG and MCP tools.",
-  "version": "0.14.1",
+  "version": "0.15.0",
   "publisher": "mangaba-ai",
   "icon": "media/icon-128.png",
   "license": "MIT",
@@ -41,7 +41,13 @@
     "open source ai",
     "claude code",
     "code assistant",
-    "pair programming"
+    "pair programming",
+    "openrouter",
+    "ollama",
+    "bedrock",
+    "vertex",
+    "deepseek",
+    "multi-provider"
   ],
   "galleryBanner": {
     "color": "#1E0D01",
@@ -88,7 +94,7 @@
       },
       {
         "command": "mangaba.setApiKey",
-        "title": "Set Router Key (secure)",
+        "title": "Set API Key (secure)",
         "category": "Mangaba AI",
         "icon": "$(key)"
       },
@@ -181,6 +187,30 @@
         "title": "Update Claude Code",
         "category": "Mangaba AI",
         "icon": "$(cloud-download)"
+      },
+      {
+        "command": "mangaba.selectProvider",
+        "title": "Select Provider",
+        "category": "Mangaba AI",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "mangaba.selectModel",
+        "title": "Select Model",
+        "category": "Mangaba AI",
+        "icon": "$(symbol-misc)"
+      },
+      {
+        "command": "mangaba.configureProvider",
+        "title": "Configure Provider Endpoint / Region",
+        "category": "Mangaba AI",
+        "icon": "$(cloud)"
+      },
+      {
+        "command": "mangaba.signInClaude",
+        "title": "Sign In with Claude Account",
+        "category": "Mangaba AI",
+        "icon": "$(account)"
       }
     ],
     "keybindings": [
@@ -248,6 +278,51 @@
     "configuration": {
       "title": "Mangaba AI",
       "properties": {
+        "mangaba.provider": {
+          "type": "string",
+          "default": "mangaba-router",
+          "enum": [
+            "mangaba-router",
+            "anthropic",
+            "claude-login",
+            "bedrock",
+            "vertex",
+            "foundry",
+            "openrouter",
+            "vercel",
+            "deepseek",
+            "moonshot",
+            "zai",
+            "zhipu",
+            "minimax",
+            "qwen",
+            "xai",
+            "ollama",
+            "lmstudio",
+            "custom"
+          ],
+          "enumDescriptions": [
+            "Mangaba Router (default, mr-… key)",
+            "Anthropic API (sk-ant-… key)",
+            "Claude subscription — Pro / Max / Team (sign in)",
+            "Amazon Bedrock (AWS credentials)",
+            "Google Vertex AI (gcloud credentials)",
+            "Microsoft Foundry / Azure",
+            "OpenRouter (400+ models)",
+            "Vercel AI Gateway",
+            "DeepSeek",
+            "Moonshot AI (Kimi)",
+            "Z.ai (GLM)",
+            "Zhipu BigModel (GLM, China)",
+            "MiniMax",
+            "Alibaba Cloud (Qwen)",
+            "xAI (Grok)",
+            "Ollama (local)",
+            "LM Studio (local)",
+            "Custom endpoint (LiteLLM, vLLM, any Anthropic-compatible proxy)"
+          ],
+          "markdownDescription": "Who serves the model behind **Claude Code**. Use the **gear** in the chat (or `Mangaba AI: Select Provider`) to switch: it asks only for what is missing (key, endpoint, region) and lists the provider's live models."
+        },
         "mangaba.baseUrl": {
           "type": "string",
           "default": "https://router.mangaba.ia.br/v1",

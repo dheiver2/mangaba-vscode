@@ -139,6 +139,21 @@ The repository also ships **`mcp-navegador/`**, an MCP server that drives a **se
 
 All five run through Claude Code and are hosted by Mangaba in Brazil.
 
+## Providers
+
+Claude Code always runs the request. The **gear** in the chat (or **Mangaba AI: Select Provider**) picks who serves the model. It asks only for what is missing (key, endpoint, region), checks the key, and lists the provider's **live** models. You can also type any model ID.
+
+| Group | Providers | How it connects |
+| --- | --- | --- |
+| Mangaba | **Mangaba Router** (default) | `mr-…` key |
+| Anthropic & clouds | **Anthropic API**, **Claude subscription** (Pro / Max / Team), **Amazon Bedrock**, **Google Vertex AI**, **Microsoft Foundry** | Native in Claude Code: API key, Claude sign-in, AWS credentials, gcloud credentials or a Foundry resource |
+| Gateways | **OpenRouter**, **Vercel AI Gateway** | One key, hundreds of models |
+| Model labs | **DeepSeek**, **Moonshot (Kimi)**, **Z.ai (GLM)**, **Zhipu BigModel**, **MiniMax**, **Alibaba Cloud (Qwen)**, **xAI (Grok)** | Their Anthropic-compatible endpoints |
+| Local | **Ollama**, **LM Studio** | On this machine, no key, works offline |
+| Custom | **Any endpoint**: LiteLLM, vLLM or another proxy | Any Anthropic Messages-compatible URL. LiteLLM also bridges OpenAI, Gemini, Groq and Mistral |
+
+Each provider keeps its own key (OS keychain), endpoint and model, so switching back and forth costs nothing. Variables like `ANTHROPIC_BASE_URL` set in your terminal never leak into the extension: the provider is always the one chosen in the gear menu. Agent mode, the browser and the templates work the same with every provider. Results depend on the model: small local models rarely handle Agent mode well.
+
 ---
 
 ## How it works
@@ -178,6 +193,7 @@ The other commands are in the Command Palette under **Mangaba AI**, in the edito
 
 | Setting | Default | Description |
 | --- | --- | --- |
+| `mangaba.provider` | `mangaba-router` | Who serves the model behind Claude Code (18 options, see [Providers](#providers)). Change it in the gear menu. |
 | `mangaba.baseUrl` | `https://router.mangaba.ia.br/v1` | Router root. Claude Code uses it without `/v1`. |
 | `mangaba.model` | `mangaba-titan` | Starting model. The chat selector overrides it. |
 | `mangaba.claudePath` | auto | Path to the `claude` executable. |

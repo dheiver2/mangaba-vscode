@@ -22,6 +22,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function chromeOuvindo() {
   try { return (await fetch(`http://127.0.0.1:${PORTA}/json/version`)).ok; } catch { return false; }
 }
+// Vigia separado: se este servidor morrer por qualquer motivo (inclusive SIGKILL,
+// que não dá para interceptar), fecha o Chrome headless que ele abriu.
+function vigiar(chromePid) {
+  const codigo = `const [s, c] = process.argv.slice(-2).map(Number);
+const vivo = (p) => { try { process.kill(p, 0); return true } catch { return false } };
+setInterval(() => {
+  if (!vivo(c)) process.exit(0);
+  if (vivo(s)) return;
+  try { process.kill(-c, 'SIGTERM') } catch { try { process.kill(c, 'SIGTERM') } catch {} }
+  setTimeout(() => { try { process.kill(-c, 'SIGKILL') } catch {} process.exit(0) }, 2000);
+}, 1000);`;
+  try {
+    spawn(process.execPath, ["-e", codigo, String(process.pid), String(chromePid)], { detached: true, stdio: "ignore", env: process.env }).unref();
+  } catch { /* sem vigia: ainda há o fim() */ }
+}
+
 async function garantirChrome() {
   if (await chromeOuvindo()) return;
   if (!existsSync(CHROME)) throw new Error(`Chrome não encontrado em ${CHROME} (defina MGB_CHROME)`);
@@ -31,6 +47,7 @@ async function garantirChrome() {
   const p = spawn(CHROME, [...args, "about:blank"], { stdio: "ignore", detached: true });
   p.unref();
   chromeProc = p;
+  if (HEADLESS) vigiar(p.pid);
   for (let i = 0; i < 60; i++) { if (await chromeOuvindo()) return; await sleep(200); }
   throw new Error("o Chrome não abriu a porta de depuração");
 }
@@ -292,7 +309,7 @@ const fim = () => {
   process.exit(0);
 };
 process.stdin.on("end", fim);
-process.on("SIGTERM", fim);
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(sig, fim);
 createInterface({ input: process.stdin }).on("line", (linha) => {
   if (!linha.trim()) return;
   try { tratar(JSON.parse(linha)); } catch { /* linha inválida: ignora */ }
