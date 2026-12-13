@@ -167,7 +167,7 @@ body {
 
 /* composer — pílula única (estilo ChatGPT/Copilot) */
 .composer {
-  display: flex; align-items: flex-end; gap: 4px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
   margin: 10px; padding: 5px 6px;
   border-radius: 14px;
   background: var(--vscode-input-background);
@@ -178,13 +178,16 @@ body {
   border-color: var(--mangaba);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--mangaba) 22%, transparent);
 }
+/* texto ocupa a linha inteira em cima; botões ficam na linha de baixo */
 #input {
-  flex: 1; resize: none; max-height: 168px; min-height: 22px;
+  order: -1; flex: 1 1 100%; min-width: 0; resize: none; max-height: 168px; min-height: 22px;
   padding: 5px 4px; border: none; outline: none; background: transparent;
   color: var(--vscode-input-foreground);
   font-family: inherit; font-size: inherit; line-height: 1.45;
 }
 #input::placeholder { color: var(--vscode-input-placeholderForeground, rgba(128,128,128,.7)); }
+#input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#send { margin-left: auto; }
 
 /* botão-ícone fantasma (anexar) */
 .icon-btn {
