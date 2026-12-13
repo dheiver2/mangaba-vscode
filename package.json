@@ -2,7 +2,7 @@
   "name": "mangaba-ai",
   "displayName": "Mangaba AI",
   "description": "AI pair programmer powered by Claude Code on Mangaba Router: chat, autonomous agent with diff review and rollback, inline edits, PDF/image analysis, local RAG and MCP tools.",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "publisher": "mangaba-ai",
   "icon": "media/icon-128.png",
   "license": "MIT",
