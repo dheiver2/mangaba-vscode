@@ -6,7 +6,7 @@
     role: 'system',
     content:
       'You are Mangaba AI, a sovereign Brazilian AI running inside VS Code. ' +
-      'Help with code and engineering tasks: direct answers, with code blocks when useful. Reply in the user's language (default: English). ' +
+      "Help with code and engineering tasks: direct answers, with code blocks when useful. Reply in the user's language (default: English). " +
       'Use standard markdown (```language for code).',
   }
 
@@ -20,6 +20,12 @@
   const $attachments = document.getElementById('attachments')
 
   const $ctxbar = document.getElementById('ctxbar')
+
+  // Estado vazio: logo inline (sem fundo; texto na cor do tema) do <template>.
+  function emptyHtml() {
+    const tpl = document.getElementById('logo-tpl')
+    return '<div class="empty">' + (tpl ? tpl.innerHTML : '') + '<p class="hint">New conversation.</p></div>'
+  }
   let pendingAtts = [] // anexos analisados aguardando envio (partes 'file')
 
   // Pede o contexto do editor (arquivo/seleção) ao host.
@@ -103,7 +109,7 @@
       addMessage(m.role, m.content)
     }
     if (history.filter((m) => m.role !== 'system').length === 0) {
-      $messages.innerHTML = '<div class="empty"><img class="logo-img" src="' + (document.body.dataset.logo || '') + '" alt="Mangaba AI" /><p class="hint">New conversation.</p></div>'
+      $messages.innerHTML = emptyHtml()
     }
     decorateLast()
   }
@@ -457,8 +463,7 @@
     refChips = []
     pendingAtts = []
     renderCtxbar(); renderAttachment(); hideSlash()
-    const logo = document.body.dataset.logo || ''
-    $messages.innerHTML = '<div class="empty">' + (logo ? '<img class="logo-img" src="' + logo + '" alt="Mangaba AI" />' : '') + '<p class="hint">New conversation.</p></div>'
+    $messages.innerHTML = emptyHtml()
     $input.value = ''; setStreaming(false); curEl = null; autoresize(); updateTokens()
   }
 

@@ -18,7 +18,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 - `mangaba.maxTokens` now sets `CLAUDE_CODE_MAX_OUTPUT_TOKENS`.
+- The chat logo no longer has a background card. It is inline SVG, and the wordmark follows the theme's foreground color, so it reads well in light, dark and high-contrast themes.
 - The Marketplace description, README and walkthrough were rewritten in English to match the new architecture. They include a troubleshooting guide and a full settings reference.
+
+### Fixed
+- **Send button and the whole chat UI did nothing** (also broken in 0.12.0). An unescaped apostrophe in `media/main.js` stopped the webview script from loading. A new test checks the syntax of every webview script, so this cannot ship again.
 
 ### Removed
 - `mangaba.temperature`, because Claude Code does not expose sampling temperature.
