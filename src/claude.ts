@@ -23,6 +23,36 @@ export interface ClaudeOpts {
   maxContextTokens?: number
   signal?: AbortSignal
   onDelta?: (text: string) => void
+  /** Modo Agente: o Claude Code usa ferramentas no workspace (cwd). */
+  agent?: AgentMode
+}
+
+export interface AgentMode {
+  allowBash?: boolean          // só com mangaba.commandApproval = never
+  maxTurns?: number
+  snapshotFile?: string        // JSONL do hook de snapshot (para desfazer)
+  hookCommand?: string         // comando que roda resources/snapshot-hook.cjs
+  onTool?: (name: string, input: Record<string, unknown>) => void
+}
+
+/** Comandos que o agente nunca roda, mesmo com Bash liberado. */
+export const BASH_DENY = [
+  'Bash(sudo:*)', 'Bash(rm -rf:*)', 'Bash(curl:*)', 'Bash(wget:*)', 'Bash(git push:*)',
+  'Bash(diskutil:*)', 'Bash(mkfs:*)', 'Bash(dd:*)', 'Bash(chmod -R:*)', 'Bash(ssh:*)', 'Bash(scp:*)',
+]
+
+/** Argumentos de ferramentas do modo Agente (puro, testável). */
+export function agentArgs(a: AgentMode): string[] {
+  const tools = ['Read', 'Write', 'Edit', 'Glob', 'Grep']
+  if (a.allowBash) tools.push('Bash')
+  const args = ['--tools', tools.join(','), '--permission-mode', 'acceptEdits', '--max-turns', String(a.maxTurns ?? 50)]
+  if (a.allowBash) args.push('--allowedTools', 'Bash', '--disallowedTools', ...BASH_DENY)
+  if (a.hookCommand) {
+    args.push('--settings', JSON.stringify({
+      hooks: { PreToolUse: [{ matcher: 'Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: a.hookCommand, timeout: 10 }] }] },
+    }))
+  }
+  return args
 }
 
 /** Raiz Anthropic do router: o Claude Code acrescenta /v1/messages sozinho. */
@@ -118,16 +148,25 @@ export function runClaude(messages: InMsg[], o: ClaudeOpts): Promise<string> {
   const { system, blocks } = toClaudeInput(messages)
   const args = [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
-    '--include-partial-messages', '--model', o.model, '--tools', '',
+    '--include-partial-messages', '--model', o.model,
+    ...(o.agent ? agentArgs(o.agent) : ['--tools', '']),
     '--setting-sources', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands',
   ]
-  if (system) args.push('--system-prompt', system)
+  // Modo Agente: ANEXA ao prompt padrão do Claude Code (é ele que informa a
+  // pasta de trabalho; sem ele o modelo chuta /home/user e as gravações caem
+  // fora do workspace, negadas). Chat puro: substitui (payload mínimo).
+  if (o.agent) {
+    const where = o.cwd ? `\n\nWorkspace root (absolute path): ${o.cwd}\nAlways read and write files using absolute paths inside this folder.` : ''
+    args.push('--append-system-prompt', (system || '') + where)
+  } else if (system) args.push('--system-prompt', system)
 
   return new Promise((resolve, reject) => {
     if (!o.apiKey) { reject(new Error('Mangaba Router key not set. Run "Mangaba AI: Set API Key (secure)".')); return }
     if (o.signal?.aborted) { reject(abortError()); return }
     const bin = resolveClaude(o.claudePath)
-    const child = spawn(bin, args, { cwd: o.cwd || os.homedir(), env: claudeEnv(o), stdio: ['pipe', 'pipe', 'pipe'] })
+    const env = claudeEnv(o)
+    if (o.agent?.snapshotFile) env.MANGABA_SNAP_FILE = o.agent.snapshotFile
+    const child = spawn(bin, args, { cwd: o.cwd || os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] })
     let streamed = '', final = '', errText = '', buf = '', stderr = ''
     const onAbort = () => child.kill('SIGTERM')
     o.signal?.addEventListener('abort', onAbort, { once: true })
@@ -145,9 +184,11 @@ export function runClaude(messages: InMsg[], o: ClaudeOpts): Promise<string> {
           const e = d.event
           if (e?.type === 'content_block_delta' && e.delta?.type === 'text_delta' && e.delta.text) {
             let t: string = e.delta.text
-            if (!streamed) t = t.replace(/^\s+/, '')   // o modelo abre com quebras de linha
+            if (!streamed || streamed.endsWith('\n\n')) t = t.replace(/^\s+/, '')   // o modelo abre com quebras de linha
             if (t) { streamed += t; o.onDelta?.(t) }
           }
+        } else if (d.type === 'assistant' && o.agent?.onTool) {
+          for (const b of d.message?.content ?? []) if (b?.type === 'tool_use') o.agent.onTool(String(b.name), b.input ?? {})
         } else if (d.type === 'result') {
           if (d.is_error) errText = String(d.result || d.subtype || 'Claude Code error')
           else final = typeof d.result === 'string' ? d.result : ''

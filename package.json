@@ -377,6 +377,13 @@
           "markdownDescription": "Maximum steps of the agent loop.",
           "order": 16
         },
+        "mangaba.agentMaxTurns": {
+          "type": "number",
+          "default": 50,
+          "minimum": 5,
+          "maximum": 200,
+          "markdownDescription": "Maximum Claude Code turns in **Agent mode** (each tool call is one turn). Raise it for large projects."
+        },
         "mangaba.mcpServers": {
           "type": "array",
           "default": [],

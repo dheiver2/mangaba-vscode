@@ -32,3 +32,20 @@ test('claudeEnv usa só o Router e remove a chave Anthropic', () => {
   assert.equal(e.ANTHROPIC_AUTH_TOKEN, 'mr-1')
   assert.equal(e.ANTHROPIC_SMALL_FAST_MODEL, 'mangaba-titan')
 })
+
+import { agentArgs, BASH_DENY } from '../src/claude'
+test('agentArgs: sem Bash por padrão, acceptEdits e hook de snapshot', () => {
+  const a = agentArgs({ hookCommand: 'node hook.cjs', maxTurns: 40 })
+  assert.equal(a[a.indexOf('--tools') + 1], 'Read,Write,Edit,Glob,Grep')
+  assert.equal(a[a.indexOf('--permission-mode') + 1], 'acceptEdits')
+  assert.equal(a[a.indexOf('--max-turns') + 1], '40')
+  assert.ok(!a.includes('--allowedTools'))
+  const s = JSON.parse(a[a.indexOf('--settings') + 1])
+  assert.equal(s.hooks.PreToolUse[0].hooks[0].command, 'node hook.cjs')
+})
+test('agentArgs: Bash só liberado com bloqueios', () => {
+  const a = agentArgs({ allowBash: true })
+  assert.match(a[a.indexOf('--tools') + 1], /Bash/)
+  assert.ok(a.includes('Bash(sudo:*)') && a.includes('Bash(git push:*)'))
+  assert.ok(BASH_DENY.length >= 8)
+})
