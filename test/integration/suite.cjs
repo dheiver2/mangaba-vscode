@@ -144,7 +144,7 @@ module.exports.run = async () => {
   for (const t of tests) {
     ui = {}
     const t0 = Date.now()
-    try { await t.fn(); console.log(`  ✔ ${t.name} (${Date.now() - t0}ms)`) }
+    try { await Promise.race([t.fn(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout de 30 s')), 30000))]); console.log(`  ✔ ${t.name} (${Date.now() - t0}ms)`) }
     catch (e) { fail++; console.log(`  ✘ ${t.name}\n      ${e && e.message}`) }
   }
   console.log(`\n${tests.length - fail}/${tests.length} integration tests passed`)
