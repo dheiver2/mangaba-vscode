@@ -15,7 +15,7 @@ An AI pair programmer that runs **Claude Code** as its engine, served by **Manga
 
 ## Contents
 
-[Quick start](#quick-start) · [Features](#features) · [How it works](#how-it-works) · [Keyboard shortcuts](#keyboard-shortcuts) · [Settings](#settings) · [Privacy and security](#privacy-and-security) · [Enterprise](#enterprise-and-self-hosting) · [Troubleshooting](#troubleshooting) · [FAQ](#faq) · [Release notes](#release-notes)
+[Quick start](#quick-start) · [Features](#features) · [Models](#models) · [How it works](#how-it-works) · [Keyboard shortcuts](#keyboard-shortcuts) · [Settings](#settings) · [Privacy and security](#privacy-and-security) · [Enterprise](#enterprise-and-self-hosting) · [Troubleshooting](#troubleshooting) · [FAQ](#faq) · [Release notes](#release-notes)
 
 ---
 
@@ -26,7 +26,7 @@ An AI pair programmer that runs **Claude Code** as its engine, served by **Manga
 | 1. Install Claude Code | `npm i -g @anthropic-ai/claude-code` (the extension finds it in Homebrew, `~/.local/bin` or your `PATH`). |
 | 2. Add your router key | Command Palette → **Mangaba AI: Set API Key (secure)** → paste your `mr-…` key from [mangabarouter.store](https://mangabarouter.store). |
 | 3. Open the chat | Click **Mangaba AI** in the Activity Bar, or press `Cmd+Alt+M` / `Ctrl+Alt+M`. |
-| 4. Pick a model | Use the selector at the top of the panel. It lists the models your key can use. |
+| 4. Pick a model | Use the selector at the top of the panel: the 5 main Mangaba Router models. |
 
 The **Mangaba** item in the status bar shows whether the router is reachable and which model is active.
 
@@ -53,7 +53,7 @@ Drag and drop, paste (`Cmd/Ctrl+V`) or use the paperclip to attach several files
 | --- | --- |
 | Code, text, JSON, CSV, logs | The content, with file name and language (truncated at 20,000 characters, with a notice). |
 | PDF | Text extracted locally with pdf.js, with a built-in fallback parser. |
-| Image | The image itself, for vision models (`mangaba-titan`, `mangaba-vl`). |
+| Image | The image itself, for the vision-capable `mangaba-titan`. |
 | Other binaries | Name and metadata only. |
 
 Click a chip to preview exactly what will be sent.
@@ -100,6 +100,20 @@ Connect any **Model Context Protocol** server over stdio, and the agent can call
 ```
 
 The repository also ships **`mcp-navegador/`**, an MCP server that drives a **separate** Chrome instance with its own profile (`navegar`, `snapshot`, `clicar`, `digitar`, `tecla`, `rolar`, `arrastar`, `ler`). Point `"args"` to `mcp-navegador/server.mjs`. Optional variables: `MGB_CHROME` (Chrome path) and `MGB_PORTA` (default `9333`).
+
+---
+
+## Models
+
+| Model | Best for |
+| --- | --- |
+| `mangaba-titan` (default) | Most capable: agents, code and images (GPU). |
+| `mangaba-coder` | Code generation and the autonomous agent. |
+| `mangaba-raciocinio` | Deep reasoning for hard problems. |
+| `mangaba-flash` | Fastest replies for quick questions. |
+| `mangaba-auto` | Lets the router pick the model for each request. |
+
+All five run through Claude Code and are hosted by Mangaba in Brazil.
 
 ---
 
@@ -190,7 +204,7 @@ The other commands are in the Command Palette under **Mangaba AI**, in the edito
 | *Claude Code (claude) not found* | Install it with `npm i -g @anthropic-ai/claude-code`, or set `mangaba.claudePath` (for example `/opt/homebrew/bin/claude`). |
 | *Mangaba Router key not set* | Run **Mangaba AI: Set API Key (secure)**. |
 | *401: invalid or revoked key* | Create a new key in the router console and set it again. |
-| Model error or 400 | Pick a model from the chat selector. It only lists models your key can use. |
+| Model error or 400 | Pick one of the 5 models in the chat selector. |
 | Long answers stop early | Raise `mangaba.maxTokens`. If the model has a small window, set `mangaba.maxContextTokens`. |
 | Status bar shows offline | Check your network and `mangaba.baseUrl`. The tooltip shows the HTTP status. |
 

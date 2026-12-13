@@ -158,3 +158,16 @@ test('pdfStreamToText: escape octal e parênteses', () => {
   const stream = 'BT (A\\050B\\051) Tj ET'
   assert.equal(pdfStreamToText(stream).trim(), 'A(B)')
 })
+
+import { pickFeatured, featuredOrDefault, FEATURED_MODELS } from '../src/pure'
+test('pickFeatured: só os 5 principais, na ordem, ignorando o resto do router', () => {
+  const ids = ['mangaba-auto', 'Mangaba-embed', 'mangaba-flash', 'mangaba-titan', 'jev-latest']
+  assert.deepEqual(pickFeatured(ids).map((m) => m.id), ['mangaba-titan', 'mangaba-flash', 'mangaba-auto'])
+  assert.equal(pickFeatured([]).length, 5)
+  assert.equal(FEATURED_MODELS.length, 5)
+})
+test('featuredOrDefault cai no titan fora da lista', () => {
+  assert.equal(featuredOrDefault('mangaba-coder'), 'mangaba-coder')
+  assert.equal(featuredOrDefault('mangaba-vl'), 'mangaba-titan')
+  assert.equal(featuredOrDefault(undefined), 'mangaba-titan')
+})

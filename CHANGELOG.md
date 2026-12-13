@@ -14,9 +14,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `mangaba.maxContextTokens` setting, mapped to `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, for routers that serve models with small context windows.
 - Clear error messages for a missing CLI, a missing key, an invalid or revoked key (HTTP 401) and cancellation. "Fix Errors", "Generate Tests" and "Commit Message" now show the underlying reason when they fail.
 - New first walkthrough step, "Connect: Claude Code + your router key", with a one-click **Set router key** action.
+- **Settings gear** in the chat header and in the view toolbar. It opens a menu with the router key (and whether it is saved), the router URL, the Claude Code path, a link to get a key, and all settings.
+- **Router key check on save**: the key is tested against the router; an invalid or revoked key asks for confirmation; a valid one shows how many models are available.
+- **Missing-key guidance**: the status bar shows *Mangaba: set key* until a key is saved, and chat errors about the key offer a **Set router key** button.
+- **The 5 main router models** in the chat selector and settings, with labels: `mangaba-titan` (default), `mangaba-coder`, `mangaba-raciocinio`, `mangaba-flash` and `mangaba-auto`. A saved model outside this list falls back to `mangaba-titan`.
 - Unit tests for the engine: URL normalization, history conversion, image blocks and environment isolation.
 
 ### Changed
+- *Set API Key (secure)* is now *Set Router Key (secure)*. It checks the `mr-…` format, and the status refreshes right after saving.
 - `mangaba.maxTokens` now sets `CLAUDE_CODE_MAX_OUTPUT_TOKENS`.
 - The chat logo no longer has a background card. It is inline SVG, and the wordmark follows the theme's foreground color, so it reads well in light, dark and high-contrast themes.
 - The Marketplace description, README and walkthrough were rewritten in English to match the new architecture. They include a troubleshooting guide and a full settings reference.

@@ -165,3 +165,26 @@ export function pdfStreamToText(s: string): string {
   flush()
   return out.replace(/\n{3,}/g, '\n\n')
 }
+
+/** Os 5 modelos principais do Mangaba Router expostos na extensão (ordem do seletor). */
+export const FEATURED_MODELS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: 'mangaba-titan', label: 'Titan · most capable, vision' },
+  { id: 'mangaba-coder', label: 'Coder · code specialist' },
+  { id: 'mangaba-raciocinio', label: 'Raciocínio · deep reasoning' },
+  { id: 'mangaba-flash', label: 'Flash · fastest' },
+  { id: 'mangaba-auto', label: 'Auto · router picks per request' },
+]
+export const DEFAULT_MODEL = 'mangaba-titan'
+
+/** Filtra a lista do router para os principais (sem lista = router offline: mostra todos). */
+export function pickFeatured(routerIds: string[]): Array<{ id: string; label: string }> {
+  if (!routerIds.length) return [...FEATURED_MODELS]
+  const have = new Set(routerIds)
+  const out = FEATURED_MODELS.filter((m) => have.has(m.id))
+  return out.length ? out : [...FEATURED_MODELS]
+}
+
+/** Modelo válido: o salvo, se for um dos principais; senão o padrão. */
+export function featuredOrDefault(id: string | undefined): string {
+  return id && FEATURED_MODELS.some((m) => m.id === id) ? id : DEFAULT_MODEL
+}
