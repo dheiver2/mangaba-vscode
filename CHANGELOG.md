@@ -3,6 +3,29 @@
 All notable changes to **Mangaba AI for VS Code** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.16.2] - 2026-12-13
+
+A code review found 12 problems; all are fixed here.
+
+### Security
+- **Agent browser is limited to local addresses.** It used to open any URL, including `file://` (it could read files such as SSH keys) and outside sites (it could send data out), and it runs outside the OS sandbox. Now only `localhost` / `127.0.0.1` load; every other request from the page is blocked at the network level, and `file:`, `chrome:` and `javascript:` are refused.
+- **A cloned repository can no longer weaken your settings.** `baseUrl`, `agentCommands`, `agentSandbox`, `agentAllowedDomains`, `redactSecrets`, `agentBrowser`, `agentModel` and `provider` are now user-only (`scope: application`), so a project's `.vscode/settings.json` cannot turn off the sandbox, allow every command, or send your key to another server.
+- The model list is never requested with your key over plain `http` to another machine.
+- Links in answers never open files outside the workspace (`../`, absolute paths).
+- Inline completions honour `mangaba.redactSecrets`.
+
+### Fixed
+- **New chat, `/clear` and opening a saved conversation stop the running reply.** Before, the agent kept editing files and the late text was written into the next conversation's instructions.
+- **Stop ends the whole process tree** (dev servers and test runners started by the agent), not only Claude Code, so ports are freed.
+- The stuck-command watchdog only acts while a tool call is running, so a slow model no longer gets a dev server or the template tool killed.
+- The agent can write large files: its output limit is at least 32k tokens instead of the chat's 4k.
+- **Undo** saves restored files to disk, works on Windows paths, and now says that changes made by terminal commands are not undone.
+- Templates work in a fresh repository that already has `.gitignore` or `README.md`: yours are kept, and missing `.gitignore` lines are added.
+- `--resume` is only used when the conversation continues as-is; after Edit or Regenerate the agent starts from the visible history. Automatic retry only happens for a missing session, not for any error that contains "session".
+- The agent browser can no longer hang on an `alert()` or a crashed page (dialogs are accepted, calls time out after 20 s), and it uses a free port per run instead of a fixed one shared by every VS Code window.
+- Windows: Claude Code's native `claude.exe` is found, and the sign-in and update commands work in PowerShell.
+- Saved conversations no longer keep image and attachment contents (up to 12 MB each).
+
 ## [0.16.1] - 2026-12-13
 
 ### Fixed

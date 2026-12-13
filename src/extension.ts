@@ -2,9 +2,10 @@ import * as vscode from 'vscode'
 import { CodeIndex } from './rag'
 import { AgentRunner } from './agent'
 import { McpManager } from './mcp'
-import { PROVIDERS, PROVIDER_GROUPS, DEFAULT_PROVIDER, getProvider, effectiveBase, missingSetup, providerEnv, modelsRequest, parseModelList, normalizeBase, ProviderDef, ProviderState, FieldKey } from './providers'
+import { PROVIDERS, PROVIDER_GROUPS, DEFAULT_PROVIDER, getProvider, effectiveBase, missingSetup, providerEnv, modelsRequest as rawModelsRequest, parseModelList, normalizeBase, ProviderDef, ProviderState, FieldKey } from './providers'
 import { runClaude, resolveClaude, AgentMode, SANDBOX_DOMAINS, sandboxSupported, claudeVersion, latestClaudeVersion, realClaudePath } from './claude'
 import * as os from 'os'
+import * as net from 'net'
 import { execFile } from 'child_process'
 import * as zlib from 'zlib'
 import * as path from 'path'
@@ -206,6 +207,12 @@ function claudeAuthStatus(): Promise<{ loggedIn: boolean; email?: string }> {
   })
 }
 
+/** Pedido de lista de modelos, nunca com a chave por http fora da máquina. */
+function modelsRequest(...a: Parameters<typeof rawModelsRequest>) {
+  const r = rawModelsRequest(...a)
+  return r && isInsecureUrl(r.url) && Object.keys(r.headers || {}).length ? null : r
+}
+
 /** Modelos ao vivo do provedor (vazio se offline ou sem lista). */
 async function fetchProviderModels(p: ProviderDef, s: ProviderState, key: string): Promise<string[]> {
   const req = modelsRequest(p, s, key)
@@ -216,11 +223,20 @@ async function fetchProviderModels(p: ProviderDef, s: ProviderState, key: string
   } catch { return [] }
 }
 
+/** Porta livre para o Chrome do agente (uma fixa fecharia o navegador de outra janela do VS Code). */
+function freePort(): Promise<number> {
+  return new Promise((resolve) => {
+    const srv = net.createServer()
+    srv.once('error', () => resolve(9334))
+    srv.listen(0, '127.0.0.1', () => { const a = srv.address(); srv.close(() => resolve(typeof a === 'object' && a ? a.port : 9334)) })
+  })
+}
+
 /** Garante que o Chrome headless do agente não fique aberto (CDP Browser.close). */
 async function closeAgentBrowser(port: number) {
   try {
     const v = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as { webSocketDebuggerUrl?: string }
-    if (!v.webSocketDebuggerUrl) return
+    if (!v.webSocketDebuggerUrl || typeof WebSocket === 'undefined') return
     const ws = new WebSocket(v.webSocketDebuggerUrl)
     ws.onopen = () => { ws.send(JSON.stringify({ id: 1, method: 'Browser.close' })); setTimeout(() => ws.close(), 500) }
   } catch { /* já fechado */ }
@@ -360,7 +376,11 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
     if (messages.filter((m) => m.role !== 'system').length === 0) return
     const list = this.ctx.workspaceState.get<SavedConv[]>(this.convKey, [])
     const rest = list.filter((c) => c.id !== id)
-    rest.unshift({ id, title: title.slice(0, 80), messages, ts: Date.now() })
+    // Não guarda conteúdo pesado (imagens em base64, texto de anexos): 40 conversas × anexos de MB incham o estado.
+    const slim = messages.map((m) => Array.isArray(m.content) ? { ...m, content: (m.content as any[]).map((p) =>
+      p?.type === 'image_url' ? { type: 'text', text: '[image not kept in history]' }
+        : p?.type === 'file' ? { type: p.type, kind: p.kind, name: p.name, note: 'not kept in history' } : p) } : m) as Msg[]
+    rest.unshift({ id, title: title.slice(0, 80), messages: slim, ts: Date.now() })
     this.ctx.workspaceState.update(this.convKey, rest.slice(0, 40))
   }
   async openHistory() {
@@ -447,7 +467,7 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
     if (!root || !ck.length) { vscode.window.showInformationMessage('Mangaba: nothing to undo.'); return 0 }
     const we = new vscode.WorkspaceEdit()
     for (const e of ck) {
-      const uri = vscode.Uri.joinPath(root.uri, e.path)
+      const uri = vscode.Uri.joinPath(root.uri, ...e.path.split(/[\\/]/))   // checkpoints antigos do Windows usavam \\
       if (e.before === null) we.deleteFile(uri, { ignoreIfNotExists: true })
       else {
         try {
@@ -457,6 +477,11 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
       }
     }
     await vscode.workspace.applyEdit(we)
+    // applyEdit deixa os buffers restaurados sem salvar: grava no disco (o agente escreveu direto no disco).
+    for (const e of ck) if (e.before !== null) {
+      const doc = vscode.workspace.textDocuments.find((d) => d.uri.toString() === vscode.Uri.joinPath(root.uri, ...e.path.split(/[\\/]/)).toString())
+      if (doc?.isDirty) await doc.save()
+    }
     this.ctx.workspaceState.update(this.ckKey, [])
     return ck.length
   }
@@ -593,7 +618,8 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
     let ids: string[] = []
     if (c.baseUrl) {
       try {
-        const res = await fetch(`${c.baseUrl}/models`, { headers: authHeaders(c) })
+        if (isInsecureUrl(c.baseUrl)) throw new Error('insecure endpoint: key not sent over http')
+        const res = await fetch(`${c.baseUrl}/models`, { headers: authHeaders(c), signal: AbortSignal.timeout(8000) })
         if (res.ok) {
           const d = (await res.json()) as { data?: Array<{ id?: string }> }
           ids = (d.data ?? []).map((x) => x.id || '').filter(Boolean)
@@ -618,6 +644,8 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
   private async openWorkspaceFile(rel: string, line?: number) {
     const root = vscode.workspace.workspaceFolders?.[0]?.uri
     if (!root) return
+    // Links vêm do texto do modelo: nunca abrir fora do workspace (../, caminho absoluto).
+    if (path.isAbsolute(rel) || rel.split(/[\\/]/).includes('..')) return
     let uri = vscode.Uri.joinPath(root, rel)
     try { await vscode.workspace.fs.stat(uri) } catch {
       // Caminho pode ser parcial (só o nome ou subcaminho) — procura no workspace.
@@ -812,12 +840,13 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
     const templatesDir = path.join(extPath, 'resources', 'templates')
     const memory = readProjectMemory(rootPath)
     const browser = (vc.get<boolean>('agentBrowser') ?? true) && fs.existsSync(chromePath())
+    const browserPort = browser ? await freePort() : 0
     const empty = isWorkspaceEmpty(rootPath)
     const mcpServers: Record<string, unknown> = {}
     if (browser) mcpServers.navegador = {
       command: process.execPath,
       args: [path.join(extPath, 'mcp-navegador', 'server.mjs')],
-      env: { ELECTRON_RUN_AS_NODE: '1', MGB_HEADLESS: '1', MGB_PORTA: '9334', MGB_CHROME: chromePath(), MGB_PERFIL: path.join(os.tmpdir(), 'mangaba-agent-chrome') },
+      env: { ELECTRON_RUN_AS_NODE: '1', MGB_HEADLESS: '1', MGB_HOSTS: 'localhost,127.0.0.1,[::1]', MGB_PORTA: String(browserPort), MGB_CHROME: chromePath(), MGB_PERFIL: path.join(os.tmpdir(), `mangaba-agent-chrome-${browserPort}`) },
     }
     // Templates por ferramenta (o `cp -R` no terminal exige aprovação manual no Claude Code).
     if (empty) mcpServers.templates = {
@@ -846,7 +875,7 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
           'Allowed commands: package install/run/test (npm, pnpm, yarn, bun), npx tsc/vite/eslint/vitest/jest, node --test, pytest, go/cargo/dotnet build and test, git init/status/diff/add/commit, mkdir, ls. Other commands are denied — do not retry them. ' +
           'Tests must finish on their own: close every server, timer and handle they open (e.g. server.close() in after/afterAll), run node --test with --test-force-exit --test-timeout=30000 and Vitest with `vitest run` (never watch mode). Long-running servers (npm run dev, vite): start them with the Bash tool in the background (run_in_background) so you keep working.',
       browser
-        ? 'VISUAL CHECK — for any web UI: start the dev server in the background, then use the navegador tools: navegar to the local URL, print to see the screen, console to read JavaScript errors, snapshot/clicar/digitar to test the main flow. Budget: at most ~15 browser actions per request. If an interaction fails twice (e.g. a select or date field), skip it — the unit tests cover logic; the browser is for layout and console errors. Never repeat the same snapshot/click cycle.'
+        ? 'VISUAL CHECK — for any web UI: start the dev server in the background, then use the navegador tools (local addresses only: localhost or 127.0.0.1; other sites are blocked): navegar to the local URL, print to see the screen, console to read JavaScript errors, snapshot/clicar/digitar to test the main flow. Budget: at most ~15 browser actions per request. If an interaction fails twice (e.g. a select or date field), skip it — the unit tests cover logic; the browser is for layout and console errors. Never repeat the same snapshot/click cycle.'
         : '',
       empty
         ? 'EMPTY WORKSPACE — when it fits, start from a ready, tested template by calling the create_from_template tool (it copies every file into the root; never recreate templates by hand), then customize. Templates: react-vite-tailwind (React 18 + Vite 5 + TypeScript + Tailwind 3, Vitest), node-api (Node 20 HTTP API, no dependencies, node:test).'
@@ -856,7 +885,14 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
       "Finish with a short summary: what you built or changed, how to run it, and what you verified. Reply in the user's language (default: English).",
     ].filter(Boolean).join('\n\n')
 
-    const sessions = this.ctx.workspaceState.get<Record<string, string>>('mangaba.agentSessions', {})
+    // Sessão do Claude Code por conversa, com o nº de turnos do usuário já enviados nela.
+    // Só retoma (--resume) se o histórico for exatamente o anterior + 1 pergunta; após editar
+    // ou regenerar, a sessão divergiu do que o usuário vê, então recomeça com o histórico em texto.
+    type Sess = string | { id: string; turns: number }
+    const sessions = this.ctx.workspaceState.get<Record<string, Sess>>('mangaba.agentSessions', {})
+    const userTurns = history.filter((m) => m.role === 'user').length
+    const saved = sessions[conv]
+    const resumeId = saved && typeof saved === 'object' && saved.turns === userTurns - 1 ? saved.id : undefined
     let hitLimit = false
     let browserCalls = 0
     const BROWSER_MAX = 30   // trava anti-loop: o modelo às vezes fica clicando/lendo a tela sem fim
@@ -871,7 +907,7 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
         agent: {
           commands, maxTurns: Math.max(30, c.agentMaxTurns), snapshotFile: snap, hookCommand: hook,
           mcpConfig, addDirs: empty ? [templatesDir] : [], templatesDir, resume, persist: true, sandbox,
-          onSession: (id) => { sessions[conv] = id; void this.ctx.workspaceState.update('mangaba.agentSessions', sessions) },
+          onSession: (id) => { sessions[conv] = { id, turns: userTurns }; void this.ctx.workspaceState.update('mangaba.agentSessions', sessions) },
           onMaxTurns: () => { hitLimit = true },
           onStall: (killed) => wv.postMessage({ type: 'delta', token: `\n\n> ⏱️ A command was stuck for 4 minutes and was stopped so the agent can continue: \`${killed[0]}\`\n\n` }),
           onTool: (name, input) => {
@@ -908,10 +944,10 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
     this.beginCheckpoint()
     try {
       try {
-        await run(sessions[conv])
+        await run(resumeId)
       } catch (e) {
         // Sessão antiga apagada/expirada: recomeça com o histórico em texto.
-        if (sessions[conv] && /no conversation found|session/i.test((e as Error)?.message || '')) {
+        if (resumeId && /no conversation found/i.test((e as Error)?.message || '')) {
           delete sessions[conv]
           await run(undefined)
         } else throw e
@@ -921,7 +957,7 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
       }
       if (touched.size) {
         const list = [...touched].sort().map((f) => `- \`${f}\``).join('\n')
-        wv.postMessage({ type: 'delta', token: `\n\n---\n**${touched.size} file(s) changed:**\n${list}\n\n_Run **Mangaba AI: Undo Agent Session** to revert everything._` })
+        wv.postMessage({ type: 'delta', token: `\n\n---\n**${touched.size} file(s) changed:**\n${list}\n\n_Run **Mangaba AI: Undo Agent Session** to revert these files (changes made by terminal commands, such as npm install, are not undone)._` })
       }
       wv.postMessage({ type: 'done' })
     } catch (e) {
@@ -930,7 +966,7 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
       else wv.postMessage({ type: 'error', error: err?.message ?? String(e) })
     } finally {
       this.importSnapshots(snap, rootPath)
-      if (browser) void closeAgentBrowser(9334)
+      if (browser) void closeAgentBrowser(browserPort)
     }
   }
 
@@ -943,7 +979,7 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
       try {
         const e = JSON.parse(line) as { path: string; before: string | null }
         const r = path.relative(rootPath, path.resolve(rootPath, e.path))
-        if (r && !r.startsWith('..') && !path.isAbsolute(r)) this.recordCheckpoint(r, e.before)
+        if (r && !r.startsWith('..') && !path.isAbsolute(r)) this.recordCheckpoint(r.split(path.sep).join('/'), e.before)
       } catch { /* linha inválida */ }
     }
   }
@@ -1086,7 +1122,8 @@ class MangabaInline implements vscode.InlineCompletionItemProvider {
 
     const lang = document.languageId
     const sys = `You complete ${lang} code. Reply ONLY with the continuation from the cursor position — without repeating what already exists, with no explanations and no markdown fences.`
-    const user = `Complete the code at <CURSOR>.\n--- before ---\n${prefix}<CURSOR>\n--- after ---\n${suffix}`
+    const clean = (t: string) => (c.redactSecrets ? redactSecrets(t).text : t)
+    const user = `Complete the code at <CURSOR>.\n--- before ---\n${clean(prefix)}<CURSOR>\n--- after ---\n${clean(suffix)}`
 
     const controller = new AbortController()
     const sub = token.onCancellationRequested(() => controller.abort())
@@ -1261,7 +1298,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     }),
     vscode.commands.registerCommand('mangaba.signInClaude', async () => {
       const t = vscode.window.createTerminal({ name: 'Mangaba · Claude sign-in' })
-      t.show(); t.sendText(`"${resolveClaude(cfg().claudePath)}" auth login`)
+      t.show(); t.sendText(`${process.platform === 'win32' ? '& ' : ''}"${resolveClaude(cfg().claudePath)}" auth login`)
     }),
     vscode.commands.registerCommand('mangaba.selectProvider', async () => {
       const curId = activeProvider().def.id
@@ -1325,7 +1362,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       const ver = await claudeVersion(bin)
       const cmd = ver ? claudeUpdateCommand(realClaudePath(bin), bin) : 'npm install -g @anthropic-ai/claude-code@latest'
       const t = vscode.window.createTerminal({ name: 'Mangaba · Claude Code update' })
-      t.show(); t.sendText(`${cmd} && claude --version`)
+      t.show(); t.sendText(`${cmd}${process.platform === 'win32' ? '; ' : ' && '}claude --version`)
     }),
     vscode.commands.registerCommand('mangaba.openSettings', async () => {
       const c = cfg()

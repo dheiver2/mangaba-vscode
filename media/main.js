@@ -186,7 +186,7 @@
 
   // Ícone por tipo de anexo (SVG inline).
   function attIcon(a) {
-    if (a.kind === 'image' && a.dataUrl) return '<img class="att-thumb" src="' + a.dataUrl + '" alt="" />'
+    if (a.kind === 'image' && a.dataUrl) return '<img class="att-thumb" src="' + escapeHtml(String(a.dataUrl)) + '" alt="" />'
     var d = a.kind === 'binary'
       ? 'M4 1.5A1.5 1.5 0 0 0 2.5 3v10A1.5 1.5 0 0 0 4 14.5h8a1.5 1.5 0 0 0 1.5-1.5V6L9 1.5H4Z'
       : 'M9 1.5H4A1.5 1.5 0 0 0 2.5 3v10A1.5 1.5 0 0 0 4 14.5h8a1.5 1.5 0 0 0 1.5-1.5V6L9 1.5Zm-.25 1.31L12.19 6H9.5a.75.75 0 0 1-.75-.75V2.81Z'
@@ -215,6 +215,8 @@
   /** @type {{role:string,content:string}[]} */
   let history = [SYSTEM]
   let streaming = false
+  let staleStream = false // resposta em andamento de uma conversa que foi trocada/limpa: descartar
+  function dropStream() { if (streaming) { vscode.postMessage({ type: 'stop' }); staleStream = true } }
   let curEl = null // assistant element being streamed
 
   function escapeHtml(s) {
@@ -331,9 +333,9 @@
     let html = ''
     for (const part of content) {
       if (part.type === 'text' && part.text) html += renderMarkdown(part.text)
-      else if (part.type === 'image_url' && part.image_url) html += '<img class="att-img" src="' + part.image_url.url + '" alt="imagem" />'
+      else if (part.type === 'image_url' && part.image_url) html += '<img class="att-img" src="' + escapeHtml(String(part.image_url.url)) + '" alt="imagem" />'
       else if (part.type === 'file') {
-        if (part.kind === 'image' && part.dataUrl) html += '<img class="att-img" src="' + part.dataUrl + '" alt="' + escapeHtml(part.name || '') + '" />'
+        if (part.kind === 'image' && part.dataUrl) html += '<img class="att-img" src="' + escapeHtml(String(part.dataUrl)) + '" alt="' + escapeHtml(part.name || '') + '" />'
         else html += '<span class="file-tag">' + attIcon(part) + '<span class="att-name">' + escapeHtml(part.name || 'file') + '</span>' + (part.note ? '<span class="att-sub">' + escapeHtml(part.note) + '</span>' : '') + '</span>'
       }
     }
@@ -412,6 +414,7 @@
     curEl.innerHTML = '<span class="dots"><i></i><i></i><i></i></span>'
     setStreaming(true)
     hideSlash(); updateTokens()
+    staleStream = false
     vscode.postMessage({ type: 'send', history: history.slice(0, -1), agent: agentMode, conv: convId })
   }
 
@@ -476,6 +479,7 @@
 
   // ── Nova conversa / exportar / regenerar / editar / tokens ───────────────
   function resetChat() {
+    dropStream()
     history = [SYSTEM]
     convId = newId()
     refChips = []
@@ -511,6 +515,7 @@
     curEl = addMessage('assistant', '')
     curEl.innerHTML = '<span class="dots"><i></i><i></i><i></i></span>'
     setStreaming(true)
+    staleStream = false
     vscode.postMessage({ type: 'send', history: history.slice(0, -1), agent: agentMode, conv: convId })
     updateTokens()
   }
@@ -537,8 +542,13 @@
 
   window.addEventListener('message', (event) => {
     const m = event.data
+    if (staleStream && (m.type === 'delta' || m.type === 'done' || m.type === 'error')) {
+      if (m.type !== 'delta') staleStream = false
+      return
+    }
     if (m.type === 'delta') {
       const last = history[history.length - 1]
+      if (!last || last.role !== 'assistant') return
       last.content += m.token
       if (curEl) curEl.innerHTML = renderMarkdown(last.content)
       $messages.scrollTop = $messages.scrollHeight
@@ -582,6 +592,7 @@
       refChips = m.chips || []
       renderCtxbar()
     } else if (m.type === 'loaded') {
+      dropStream(); setStreaming(false); curEl = null
       convId = m.id || newId()
       history = (m.messages && m.messages.length) ? m.messages : [SYSTEM]
       refChips = []

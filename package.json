@@ -2,7 +2,7 @@
   "name": "mangaba-ai",
   "displayName": "Mangaba AI",
   "description": "AI pair programmer powered by Claude Code on Mangaba Router: chat, autonomous agent with diff review and rollback, inline edits, PDF/image analysis, local RAG and MCP tools.",
-  "version": "0.16.1",
+  "version": "0.16.2",
   "publisher": "mangaba-ai",
   "icon": "media/icon-128.png",
   "license": "MIT",
@@ -279,6 +279,7 @@
       "title": "Mangaba AI",
       "properties": {
         "mangaba.provider": {
+          "scope": "application",
           "type": "string",
           "default": "mangaba-router",
           "enum": [
@@ -324,6 +325,7 @@
           "markdownDescription": "Who serves the model behind **Claude Code**. Use the **gear** in the chat (or `Mangaba AI: Select Provider`) to switch: it asks only for what is missing (key, endpoint, region) and lists the provider's live models."
         },
         "mangaba.baseUrl": {
+          "scope": "application",
           "type": "string",
           "default": "https://router.mangaba.ia.br/v1",
           "markdownDescription": "Mangaba Router root (ending in `/v1`). The extension runs **Claude Code** (`claude` CLI) behind the scenes, pointed at this router with your router key (`mr-…`). Set the key with *Mangaba AI: Set API Key (secure)*.",
@@ -371,6 +373,7 @@
           "order": 3
         },
         "mangaba.redactSecrets": {
+          "scope": "application",
           "type": "boolean",
           "default": true,
           "markdownDescription": "**Redacts secrets** (API keys, tokens, passwords, private keys) from the context and attachments before sending to the model.",
@@ -478,6 +481,7 @@
           "markdownDescription": "Maximum Claude Code turns in **Agent mode** (each tool call is one turn). Raise it for large projects."
         },
         "mangaba.agentCommands": {
+          "scope": "application",
           "type": "string",
           "default": "safe",
           "enum": [
@@ -493,11 +497,13 @@
           "markdownDescription": "Terminal access in **Agent mode**. `safe` lets the agent install, build, test and fix its own errors in a loop. `all` is honored only in user settings."
         },
         "mangaba.agentSandbox": {
+          "scope": "application",
           "type": "boolean",
           "default": true,
           "markdownDescription": "Run the agent's terminal commands inside the **OS sandbox** (Seatbelt on macOS, bubblewrap on Linux): writes stay inside the workspace and network only reaches package registries and GitHub — so even `npm run` or a test file cannot touch files elsewhere or send data out. Not available on Windows."
         },
         "mangaba.agentAllowedDomains": {
+          "scope": "application",
           "type": "array",
           "items": {
             "type": "string"
@@ -506,11 +512,13 @@
           "markdownDescription": "Extra domains the sandboxed agent may reach (besides npm, PyPI, Go, crates.io and GitHub), e.g. `api.example.com`."
         },
         "mangaba.agentBrowser": {
+          "scope": "application",
           "type": "boolean",
           "default": true,
           "markdownDescription": "Give the agent a **headless Chrome** (MCP: navigate, screenshot, console errors, click, type) so it can open the dev server, look at the UI and fix it. Needs Google Chrome."
         },
         "mangaba.agentModel": {
+          "scope": "application",
           "type": "string",
           "default": "",
           "enum": [
