@@ -3,6 +3,24 @@
 All notable changes to **Mangaba AI for VS Code** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.14.0] — 2026-12-13
+
+### Highlights
+**Agent mode now closes the loop.** It writes the project, installs dependencies, type-checks, builds and tests, then fixes its own errors until everything passes. It can open the app in a headless browser to check the UI, remembers each conversation and the project, and starts new projects from tested templates.
+
+### Added
+- **Build-and-fix loop**: `mangaba.agentCommands` (`safe` by default) allows only development commands: install, run, build, test, type-check, dev server and git without push. All other commands are denied without a prompt. `all` is honored only in user settings; `none` turns the terminal off.
+- **Visual check**: the agent gets a headless Chrome through MCP (`mcp-navegador`, now packaged) to navigate to the dev server, take screenshots, read console errors and click or type through the main flow (`mangaba.agentBrowser`). The browser closes when the run ends.
+- **Conversation memory**: each chat keeps its own Claude Code session (`--resume`), so follow-up requests continue with full context. If a session has expired, the agent falls back to the text history. New command **Reset Agent Memory**.
+- **Project memory**: `MANGABA.md`, `AGENTS.md`, `CLAUDE.md` or `.mangaba/instructions.md` from the workspace root is sent with every agent request, and the agent keeps `MANGABA.md` current.
+- **Templates**: `react-vite-tailwind` (React 18, Vite 5, TypeScript strict, Tailwind 3, Vitest) and `node-api` (Node 20, native http, node:test). Both are verified to type-check, test and build. The agent uses them in empty folders; **New Project from Template** copies them on demand.
+- `mangaba.agentModel` to use a different model for Agent mode.
+- `mcp-navegador`: new `print` (PNG screenshot) and `console` (JavaScript errors) tools, a headless mode (`MGB_HEADLESS=1`), and cleanup of the Chrome it started.
+
+### Changed
+- `mangaba.agentMaxTurns` default raised from 50 to 150. Hitting the limit no longer discards the run: the work is kept and **continue** resumes the same session.
+- The agent always works in the workspace root (no project subfolder) and copies templates with a single command.
+
 ## [0.13.0] — 2026-12-13
 
 ### Highlights
@@ -183,6 +201,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Added
 - First release: streaming chat in the Activity Bar and Explain Selection.
 
+[0.14.0]: https://github.com/dheiver2/mangaba-vscode/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/dheiver2/mangaba-vscode/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/dheiver2/mangaba-vscode/compare/v0.11.10...v0.12.0
 [0.11.10]: https://github.com/dheiver2/mangaba-vscode/compare/v0.11.9...v0.11.10

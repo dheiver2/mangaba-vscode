@@ -33,7 +33,7 @@ test('claudeEnv usa só o Router e remove a chave Anthropic', () => {
   assert.equal(e.ANTHROPIC_SMALL_FAST_MODEL, 'mangaba-titan')
 })
 
-import { agentArgs, BASH_DENY } from '../src/claude'
+import { agentArgs, BASH_DENY, safeBash, lastTurnOnly } from '../src/claude'
 test('agentArgs: sem Bash por padrão, acceptEdits e hook de snapshot', () => {
   const a = agentArgs({ hookCommand: 'node hook.cjs', maxTurns: 40 })
   assert.equal(a[a.indexOf('--tools') + 1], 'Read,Write,Edit,Glob,Grep')
@@ -43,9 +43,31 @@ test('agentArgs: sem Bash por padrão, acceptEdits e hook de snapshot', () => {
   const s = JSON.parse(a[a.indexOf('--settings') + 1])
   assert.equal(s.hooks.PreToolUse[0].hooks[0].command, 'node hook.cjs')
 })
-test('agentArgs: Bash só liberado com bloqueios', () => {
-  const a = agentArgs({ allowBash: true })
+test('agentArgs: commands=all libera Bash com bloqueios (só usuário)', () => {
+  const a = agentArgs({ commands: 'all' })
   assert.match(a[a.indexOf('--tools') + 1], /Bash/)
   assert.ok(a.includes('Bash(sudo:*)') && a.includes('Bash(git push:*)'))
   assert.ok(BASH_DENY.length >= 8)
+})
+test('agentArgs: commands=safe libera só build/test/install, nega o resto', () => {
+  const a = agentArgs({ commands: 'safe', templatesDir: '/ext/templates' })
+  assert.ok(a.includes('Bash(npm install:*)') && a.includes('Bash(npx tsc:*)') && a.includes('Bash(npm run:*)'))
+  assert.ok(a.includes('Bash(cp -R /ext/templates:*)'))
+  assert.ok(!a.includes('Bash'), 'nunca Bash irrestrito no modo safe')
+  assert.ok(a.includes('--disallowedTools'))
+  assert.ok(!safeBash().some((p) => /rm|curl|sudo|push/.test(p)))
+})
+test('agentArgs: navegador MCP, add-dir e resume', () => {
+  const a = agentArgs({ mcpConfig: { mcpServers: { navegador: { command: 'node' } } }, addDirs: ['/t'], resume: 'abc' })
+  assert.equal(JSON.parse(a[a.indexOf('--mcp-config') + 1]).mcpServers.navegador.command, 'node')
+  assert.ok(a.includes('mcp__navegador'))
+  assert.equal(a[a.indexOf('--add-dir') + 1], '/t')
+  assert.equal(a[a.indexOf('--resume') + 1], 'abc')
+})
+test('lastTurnOnly mantém system/contexto e só o último pedido', () => {
+  const r = lastTurnOnly([
+    { role: 'system', content: 's' }, { role: 'user', content: 'a' }, { role: 'assistant', content: 'b' },
+    { role: 'system', content: 'ctx' }, { role: 'user', content: 'c' },
+  ])
+  assert.deepEqual(r.map((m) => m.content), ['s', 'ctx', 'c'])
 })

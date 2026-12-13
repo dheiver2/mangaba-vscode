@@ -36,17 +36,29 @@ The **Mangaba** item in the status bar shows whether the router is reachable and
 
 ## Features
 
-### Agent mode: build complete projects in your workspace
+### Agent mode: build and evolve complete projects
 
-Click **⚡ Agent** in the message box and describe what you want, for example *"a TODO API in Node with tests and a README"*. Claude Code then works directly in your open folder:
+Click **⚡ Agent** in the message box and describe what you want, for example *"an expense tracker in React with charts, dark mode and tests"*. Claude Code then works in your open folder like a senior engineer:
 
-- It **creates and edits the files** (Read, Write, Edit, Glob, Grep), inside the workspace only.
-- Each action shows up live in the chat (`📝 Write src/store.js`, `✏️ Edit README.md`), and a list of changed files appears at the end.
-- Every file is saved **before its first change**. **Mangaba AI: Undo Agent Session** reverts the whole run, and deletes the files it created.
-- Commands (install, test) stay off unless you set `mangaba.commandApproval` to `never` in your user settings. Even then, `sudo`, `rm -rf`, `curl`/`wget`, `git push`, `ssh` and disk tools stay blocked.
-- Large projects: raise `mangaba.agentMaxTurns` (default 50).
+| Capability | What it does |
+| --- | --- |
+| **Writes the project** | Creates and edits every file (Read, Write, Edit, Glob, Grep), inside the workspace only. |
+| **Builds and fixes itself** | Installs dependencies, runs the type checker, build and tests, reads the errors and fixes them until everything passes (`mangaba.agentCommands: safe`). |
+| **Looks at the UI** | Starts the dev server and uses a headless Chrome (screenshot, console errors, click, type) to check the screen and fix what is wrong (`mangaba.agentBrowser`). |
+| **Remembers the conversation** | Each chat keeps its own Claude Code session, so *"now add CSV export"* continues from where it stopped. **Reset Agent Memory** starts fresh. |
+| **Remembers the project** | Reads `MANGABA.md` (or `AGENTS.md` / `CLAUDE.md`) on every request, and keeps `MANGABA.md` updated with stack, commands and decisions. |
+| **Starts from templates** | In an empty folder it begins from a tested template: React + Vite + TypeScript + Tailwind (Vitest), or a dependency-free Node API. Also available as **New Project from Template**. |
+| **Can be undone** | Every file is saved before its first change. **Undo Agent Session** reverts the whole run and deletes created files. |
 
-Agent mode needs an open folder (*File → Open Folder…*); an empty folder is fine for a new project.
+**Terminal access** (`mangaba.agentCommands`):
+
+| Value | Allowed |
+| --- | --- |
+| `safe` (default) | Install, run, build and test (npm, pnpm, yarn, bun, tsc, vite, vitest, jest, pytest, go, cargo, dotnet), git without push, mkdir, ls. Everything else is denied. |
+| `all` | Any command except the deny list. Only honored in user settings. |
+| `none` | No terminal: the agent only writes files and tells you what to run. |
+
+The deny list always blocks `sudo`, `rm -rf`, `curl`, `wget`, `git push`, `ssh`, `scp`, `dd`, `mkfs`, `diskutil` and `chmod -R`. Set `mangaba.agentModel` to use a different model for the agent, and `mangaba.agentMaxTurns` (default 150) for large projects. Agent mode needs an open folder; an empty one is fine.
 
 ### Chat that knows your code
 
@@ -134,8 +146,9 @@ All five run through Claude Code and are hosted by Mangaba in Brazil.
 ```text
 VS Code panel ──► extension host ──► Claude Code (claude -p) ──► Mangaba Router ──► Mangaba models
                                        Ask: no tools                  /v1/messages
-                                       Agent: Read/Write/Edit/Glob/Grep
-                                       in the workspace only
+                                       Agent: files + safe commands
+                                       + headless browser (MCP)
+                                       session resumed per chat
 ```
 
 - Every generation runs through Claude Code: chat, agent, inline completions, tests and commit messages.
@@ -181,7 +194,10 @@ The other commands are in the Command Palette under **Mangaba AI**, in the edito
 | `mangaba.commandApproval` | `always` | Approval policy for agent terminal commands. User settings only. |
 | `mangaba.testCommand` | — | Test command the agent runs to check its work. User settings only. |
 | `mangaba.agentMaxSteps` | `12` | Maximum steps of the classic agent loop. |
-| `mangaba.agentMaxTurns` | `50` | Maximum Claude Code turns in Agent mode (one per tool call). |
+| `mangaba.agentMaxTurns` | `150` | Maximum Claude Code turns in Agent mode (one per tool call). |
+| `mangaba.agentCommands` | `safe` | Terminal access in Agent mode: `safe`, `all` (user settings only) or `none`. |
+| `mangaba.agentBrowser` | `true` | Headless Chrome so the agent can see and test the UI. |
+| `mangaba.agentModel` | — | Model for Agent mode (empty = chat selection). |
 | `mangaba.mcpServers` | `[]` | MCP servers available to the agent. User settings only. |
 
 ---

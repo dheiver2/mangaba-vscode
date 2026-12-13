@@ -13,6 +13,9 @@ import { createInterface } from "node:readline";
 const PORTA = Number(process.env.MGB_PORTA || 9333);
 const CHROME = process.env.MGB_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const PERFIL = process.env.MGB_PERFIL || join(homedir(), ".mangaba-navegador");
+const HEADLESS = process.env.MGB_HEADLESS === "1"; // agente da extensão: sem janela
+let chromeProc = null; // Chrome que ESTE servidor abriu (encerrado ao sair, se headless)
+const LOGS = []; // erros de console/exceções da página (ferramenta "console")
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- Chrome e CDP ----------
@@ -23,8 +26,11 @@ async function garantirChrome() {
   if (await chromeOuvindo()) return;
   if (!existsSync(CHROME)) throw new Error(`Chrome não encontrado em ${CHROME} (defina MGB_CHROME)`);
   mkdirSync(PERFIL, { recursive: true });
-  const p = spawn(CHROME, [`--remote-debugging-port=${PORTA}`, `--user-data-dir=${PERFIL}`, "--no-first-run", "--lang=pt-BR", "about:blank"], { stdio: "ignore", detached: true });
+  const args = [`--remote-debugging-port=${PORTA}`, `--user-data-dir=${PERFIL}`, "--no-first-run", "--lang=pt-BR"];
+  if (HEADLESS) args.push("--headless=new", "--window-size=1280,800");
+  const p = spawn(CHROME, [...args, "about:blank"], { stdio: "ignore", detached: true });
   p.unref();
+  chromeProc = p;
   for (let i = 0; i < 60; i++) { if (await chromeOuvindo()) return; await sleep(200); }
   throw new Error("o Chrome não abriu a porta de depuração");
 }
@@ -39,8 +45,18 @@ async function conectar() {
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error("falha ao conectar no CDP")); });
   const pend = new Map();
   let id = 0;
-  ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id && pend.has(d.id)) { pend.get(d.id)(d); pend.delete(d.id); } };
+  ws.onmessage = (m) => {
+    const d = JSON.parse(m.data)
+    if (d.id && pend.has(d.id)) { pend.get(d.id)(d); pend.delete(d.id); return }
+    if (d.method === "Runtime.exceptionThrown") LOGS.push("exception: " + (d.params?.exceptionDetails?.exception?.description || d.params?.exceptionDetails?.text || "?"))
+    else if (d.method === "Runtime.consoleAPICalled" && ["error", "warning", "assert"].includes(d.params?.type))
+      LOGS.push(d.params.type + ": " + (d.params.args || []).map((a) => a.value ?? a.description ?? "").join(" "))
+    else if (d.method === "Log.entryAdded" && ["error", "warning"].includes(d.params?.entry?.level))
+      LOGS.push(d.params.entry.level + ": " + d.params.entry.text + (d.params.entry.url ? " (" + d.params.entry.url + ")" : ""))
+    if (LOGS.length > 200) LOGS.splice(0, LOGS.length - 200)
+  };
   alvo = { ws, pend, id: () => ++id };
+  try { await cdp("Runtime.enable"); await cdp("Log.enable"); } catch { /* opcional */ }
   return alvo;
 }
 async function cdp(metodo, params = {}) {
@@ -120,6 +136,24 @@ async function esperarCarregar(ms = 8000) {
 
 // ---------- ferramentas ----------
 const FERRAMENTAS = {
+  print: {
+    descricao: "Capturar a tela atual da página (PNG) para ver o layout. Use depois de navegar.",
+    campos: {},
+    async run() {
+      await conectar();
+      const r = await cdp("Page.captureScreenshot", { format: "png" });
+      return { image: r.data };
+    },
+  },
+  console: {
+    descricao: "Ler os erros e avisos de console/JavaScript da página desde a última leitura.",
+    campos: {},
+    async run() {
+      await conectar();
+      const out = LOGS.splice(0, LOGS.length);
+      return out.length ? out.join("\n") : "sem erros no console";
+    },
+  },
   navegar: {
     descricao: "Abrir uma URL na aba do navegador.",
     campos: { url: "string" },
@@ -243,6 +277,7 @@ async function tratar(msg) {
     if (!f) return erro(id, `ferramenta desconhecida: ${params?.name}`);
     try {
       const texto = await f.run(params.arguments || {});
+      if (texto && typeof texto === "object" && texto.image) return resposta(id, { content: [{ type: "image", data: texto.image, mimeType: "image/png" }] });
       return resposta(id, { content: [{ type: "text", text: String(texto) }] });
     } catch (e) {
       return resposta(id, { content: [{ type: "text", text: "Erro: " + e.message }], isError: true });
@@ -251,6 +286,13 @@ async function tratar(msg) {
   if (id !== undefined) erro(id, `método não suportado: ${method}`);
 }
 
+const fim = () => {
+  try { alvo?.ws?.close(); } catch { /* */ }
+  if (HEADLESS && chromeProc) { try { process.kill(-chromeProc.pid); } catch { try { chromeProc.kill(); } catch { /* */ } } }
+  process.exit(0);
+};
+process.stdin.on("end", fim);
+process.on("SIGTERM", fim);
 createInterface({ input: process.stdin }).on("line", (linha) => {
   if (!linha.trim()) return;
   try { tratar(JSON.parse(linha)); } catch { /* linha inválida: ignora */ }
