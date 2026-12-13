@@ -84,12 +84,18 @@ function activeProvider() {
   return { def, state, key: keyFor(def.id), isRouter: def.id === DEFAULT_PROVIDER }
 }
 
-async function saveProviderState(id: string, patch: ProviderState) {
-  if (!extCtx) return
-  const all = extCtx.globalState.get<Record<string, ProviderState>>('mangaba.providers') || {}
-  const cur = all[id] || {}
-  all[id] = { ...cur, ...patch, fields: { ...(cur.fields || {}), ...(patch.fields || {}) } }
-  await extCtx.globalState.update('mangaba.providers', all)
+// Gravações em fila: ler-alterar-gravar concorrente perdia atualizações (ex.: modelo do assistente).
+let providerSave: Promise<void> = Promise.resolve()
+function saveProviderState(id: string, patch: ProviderState): Promise<void> {
+  const run = async () => {
+    if (!extCtx) return
+    const all: Record<string, ProviderState> = JSON.parse(JSON.stringify(extCtx.globalState.get('mangaba.providers') || {}))
+    const cur = all[id] || {}
+    all[id] = { ...cur, ...patch, fields: { ...(cur.fields || {}), ...(patch.fields || {}) } }
+    await extCtx.globalState.update('mangaba.providers', all)
+  }
+  providerSave = providerSave.then(run, run)
+  return providerSave
 }
 
 function currentModel(ctx: vscode.ExtensionContext): string {
