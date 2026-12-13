@@ -21,6 +21,23 @@
 
   const $ctxbar = document.getElementById('ctxbar')
 
+  // Modo Agente: o Claude Code escreve os arquivos direto no workspace.
+  const $agentbtn = document.getElementById('agentbtn')
+  let agentMode = !!(vscode.getState() || {}).agent
+  function renderMode() {
+    $agentbtn.setAttribute('aria-pressed', agentMode ? 'true' : 'false')
+    $agentbtn.classList.toggle('on', agentMode)
+    document.getElementById('input').placeholder = agentMode
+      ? 'Describe what to build…'
+      : 'Ask Mangaba…  ( / commands · drag files )'
+  }
+  $agentbtn.addEventListener('click', () => {
+    agentMode = !agentMode
+    vscode.setState(Object.assign({}, vscode.getState() || {}, { agent: agentMode }))
+    renderMode()
+  })
+  renderMode()
+
   // Estado vazio: logo inline (sem fundo; texto na cor do tema) do <template>.
   function emptyHtml() {
     const tpl = document.getElementById('logo-tpl')
@@ -395,7 +412,7 @@
     curEl.innerHTML = '<span class="dots"><i></i><i></i><i></i></span>'
     setStreaming(true)
     hideSlash(); updateTokens()
-    vscode.postMessage({ type: 'send', history: history.slice(0, -1) })
+    vscode.postMessage({ type: 'send', history: history.slice(0, -1), agent: agentMode })
   }
 
   function autoresize() {
@@ -494,7 +511,7 @@
     curEl = addMessage('assistant', '')
     curEl.innerHTML = '<span class="dots"><i></i><i></i><i></i></span>'
     setStreaming(true)
-    vscode.postMessage({ type: 'send', history: history.slice(0, -1) })
+    vscode.postMessage({ type: 'send', history: history.slice(0, -1), agent: agentMode })
     updateTokens()
   }
   function editLast() {

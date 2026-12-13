@@ -9,6 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 **Claude Code is now the engine.** Every generation (chat, autonomous agent, project task, inline completions, test generation, commit messages, fix-with-AI) runs through the Claude Code CLI, pointed at Mangaba Router with your router key. You get a mature request pipeline (streaming, image input, timeouts, cancellation) with Mangaba models, and no Anthropic account.
 
 ### Added
+- **Agent mode (⚡ Agent toggle in the composer)**: Claude Code builds complete projects directly in the open folder, creating and editing files with Read, Write, Edit, Glob and Grep (`acceptEdits`, workspace only). Each action streams into the chat, and a list of changed files appears at the end. Tested end to end against the router: an existing README was updated and four new files were written in about 20 seconds; the generated test suite passed.
+- **Undo for Agent mode**: a PreToolUse hook (`resources/snapshot-hook.cjs`) saves every file before its first change, and *Undo Agent Session* restores the originals and deletes created files.
+- Optional commands in Agent mode only with `mangaba.commandApproval: never` (user settings), with a deny list (`sudo`, `rm -rf`, `curl`, `wget`, `git push`, `ssh`, `scp`, `dd`, `mkfs`, `diskutil`, `chmod -R`).
+- `mangaba.agentMaxTurns` setting (default 50).
 - New `src/claude.ts` engine. It starts `claude -p` in stream-json mode, streams text deltas to the chat and turns chat history into a transcript. Images from the latest message are sent as native image blocks.
 - `mangaba.claudePath` setting. If it is empty, the extension looks in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.claude/local` and `PATH`. This fixes macOS GUI launches, where the Homebrew `PATH` is missing.
 - `mangaba.maxContextTokens` setting, mapped to `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, for routers that serve models with small context windows.

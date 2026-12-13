@@ -36,6 +36,18 @@ The **Mangaba** item in the status bar shows whether the router is reachable and
 
 ## Features
 
+### Agent mode: build complete projects in your workspace
+
+Click **⚡ Agent** in the message box and describe what you want, for example *"a TODO API in Node with tests and a README"*. Claude Code then works directly in your open folder:
+
+- It **creates and edits the files** (Read, Write, Edit, Glob, Grep), inside the workspace only.
+- Each action shows up live in the chat (`📝 Write src/store.js`, `✏️ Edit README.md`), and a list of changed files appears at the end.
+- Every file is saved **before its first change**. **Mangaba AI: Undo Agent Session** reverts the whole run, and deletes the files it created.
+- Commands (install, test) stay off unless you set `mangaba.commandApproval` to `never` in your user settings. Even then, `sudo`, `rm -rf`, `curl`/`wget`, `git push`, `ssh` and disk tools stay blocked.
+- Large projects: raise `mangaba.agentMaxTurns` (default 50).
+
+Agent mode needs an open folder (*File → Open Folder…*); an empty folder is fine for a new project.
+
 ### Chat that knows your code
 
 - Streaming replies with markdown, tables and syntax highlighting.
@@ -121,13 +133,14 @@ All five run through Claude Code and are hosted by Mangaba in Brazil.
 
 ```text
 VS Code panel ──► extension host ──► Claude Code (claude -p) ──► Mangaba Router ──► Mangaba models
-                                       no tools · no MCP              /v1/messages
-                                       no user settings or sessions
+                                       Ask: no tools                  /v1/messages
+                                       Agent: Read/Write/Edit/Glob/Grep
+                                       in the workspace only
 ```
 
 - Every generation runs through Claude Code: chat, agent, inline completions, tests and commit messages.
 - Claude Code starts with `ANTHROPIC_BASE_URL` set to your router and `ANTHROPIC_AUTH_TOKEN` set to your key. All model slots point at the model you picked.
-- The process runs isolated: no built-in tools, no user settings, no MCP config and no saved sessions. The extension's own agent decides what touches your files.
+- The process runs isolated: no user settings, no MCP config and no saved sessions. In **Ask** mode it has no tools. In **Agent** mode it gets file tools limited to the workspace (`acceptEdits`), and a PreToolUse hook saves each file before its first change so the run can be undone.
 - Chat history goes into the prompt as a transcript. Images from the latest message are sent as native image blocks.
 - The model list and the status check call the router's `/v1/models` directly.
 
@@ -167,7 +180,8 @@ The other commands are in the Command Palette under **Mangaba AI**, in the edito
 | `mangaba.ollamaEmbedUrl` / `mangaba.ollamaEmbedModel` | `localhost:11434` / `nomic-embed-text` | Ollama embeddings. |
 | `mangaba.commandApproval` | `always` | Approval policy for agent terminal commands. User settings only. |
 | `mangaba.testCommand` | — | Test command the agent runs to check its work. User settings only. |
-| `mangaba.agentMaxSteps` | `12` | Maximum steps of the agent loop. |
+| `mangaba.agentMaxSteps` | `12` | Maximum steps of the classic agent loop. |
+| `mangaba.agentMaxTurns` | `50` | Maximum Claude Code turns in Agent mode (one per tool call). |
 | `mangaba.mcpServers` | `[]` | MCP servers available to the agent. User settings only. |
 
 ---

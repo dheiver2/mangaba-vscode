@@ -2,7 +2,8 @@ import * as vscode from 'vscode'
 import { CodeIndex } from './rag'
 import { AgentRunner } from './agent'
 import { McpManager } from './mcp'
-import { runClaude, resolveClaude } from './claude'
+import { runClaude, resolveClaude, AgentMode } from './claude'
+import * as os from 'os'
 import * as zlib from 'zlib'
 import * as path from 'path'
 import * as fs from 'fs'
@@ -45,6 +46,7 @@ function cfg() {
     maxTokens:        c.get<number>('maxTokens') ?? 4096,
     claudePath:       (c.get<string>('claudePath') || '').trim(),
     maxContextTokens: c.get<number>('maxContextTokens') ?? 0,
+    agentMaxTurns:    c.get<number>('agentMaxTurns') ?? 50,
     includeActiveFile: c.get<boolean>('includeActiveFile') ?? true,
     maxContextChars:  c.get<number>('maxContextChars') ?? 6000,
     reviewBeforeApply: c.get<boolean>('reviewBeforeApply') ?? true,
@@ -74,7 +76,7 @@ function currentModel(ctx: vscode.ExtensionContext): string {
 }
 
 /** Opções do Claude Code (motor único) apontado ao Mangaba Router. */
-function claudeOpts(model: string, extra: { maxOutputTokens?: number; signal?: AbortSignal; onDelta?: (t: string) => void } = {}) {
+function claudeOpts(model: string, extra: { maxOutputTokens?: number; signal?: AbortSignal; onDelta?: (t: string) => void; agent?: AgentMode } = {}) {
   const c = cfg()
   return {
     routerUrl: c.baseUrl, apiKey: secretApiKey || c.apiKey, model,
@@ -145,8 +147,8 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
     this.view = view
     view.webview.options = { enableScripts: true, localResourceRoots: [this.ctx.extensionUri] }
     view.webview.html = this.html(view.webview)
-    view.webview.onDidReceiveMessage(async (m: { type: string; history?: Msg[]; model?: string; code?: string; mode?: string; id?: string; title?: string; name?: string; data?: string; lang?: string; line?: number }) => {
-      if (m.type === 'send' && m.history) await this.stream(m.history)
+    view.webview.onDidReceiveMessage(async (m: { type: string; history?: Msg[]; agent?: boolean; model?: string; code?: string; mode?: string; id?: string; title?: string; name?: string; data?: string; lang?: string; line?: number }) => {
+      if (m.type === 'send' && m.history) await (m.agent ? this.streamAgent(m.history) : this.stream(m.history))
       else if (m.type === 'stop') this.abort?.abort()
       else if (m.type === 'getModels') await this.sendModels()
       else if (m.type === 'setModel' && m.model) await this.ctx.globalState.update('mangaba.model', m.model)
@@ -660,6 +662,80 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
     })
   }
 
+  /**
+   * Modo Agente: o Claude Code cria/edita arquivos direto no workspace
+   * (Read/Write/Edit/Glob/Grep; Bash só com commandApproval = never). Cada
+   * arquivo é salvo antes da 1ª alteração (hook) → "Undo Agent Session".
+   */
+  private async streamAgent(history: Msg[]) {
+    const wv = this.view?.webview
+    if (!wv) return
+    const root = vscode.workspace.workspaceFolders?.[0]
+    if (!root || root.uri.scheme !== 'file') {
+      wv.postMessage({ type: 'error', error: 'Agent mode needs an open folder. Use File → Open Folder… (an empty folder is fine for a new project).' })
+      return
+    }
+    const c = cfg()
+    const vc = vscode.workspace.getConfiguration('mangaba')
+    const allowBash = vc.inspect<string>('commandApproval')?.globalValue === 'never'
+    this.abort?.abort()
+    this.abort = new AbortController()
+    const snap = path.join(os.tmpdir(), `mangaba-snap-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jsonl`)
+    const hook = `ELECTRON_RUN_AS_NODE=1 "${process.execPath}" "${path.join(this.ctx.extensionUri.fsPath, 'resources', 'snapshot-hook.cjs')}"`
+    const rel = (f: unknown) => (typeof f === 'string' ? (path.isAbsolute(f) ? path.relative(root.uri.fsPath, f) : f) : '')
+    const touched = new Set<string>()
+    const ICON: Record<string, string> = { Write: '📝 Write', Edit: '✏️ Edit', Read: '📖 Read', Glob: '🔎 Find', Grep: '🔎 Search', Bash: '▶️ Run' }
+    const sys = 'You are Mangaba AI in agent mode inside VS Code. Build what the user asks directly in the current workspace: ' +
+      'create every file needed for a complete, working project (sources, config, package manifest, README, tests), using relative paths. ' +
+      'Prefer complete files over snippets. Never touch files outside the workspace. ' +
+      (allowBash ? 'You may run commands to install and test. ' : 'You cannot run commands; tell the user which command to run at the end. ') +
+      'Finish with a short summary of what you built and how to run it. Reply in the user\'s language (default: English).'
+    this.beginCheckpoint()
+    try {
+      const messages = (await this.withContext(history)) as Parameters<typeof runClaude>[0]
+      // Troca o system do chat pelo do agente; mantém o contexto do projeto.
+      if (messages[0]?.role === 'system') messages[0] = { role: 'system', content: sys }
+      else messages.unshift({ role: 'system', content: sys })
+      await runClaude(messages, claudeOpts(this.model(), {
+        signal: this.abort.signal,
+        onDelta: (token) => wv.postMessage({ type: 'delta', token }),
+        agent: {
+          allowBash, maxTurns: Math.max(30, c.agentMaxTurns), snapshotFile: snap, hookCommand: hook,
+          onTool: (name, input) => {
+            const target = name === 'Bash' ? String(input.command ?? '').slice(0, 120) : rel(input.file_path ?? input.path ?? input.pattern ?? '')
+            if (['Write', 'Edit'].includes(name) && target) touched.add(target)
+            wv.postMessage({ type: 'delta', token: `\n\n> ${ICON[name] ?? '🔧 ' + name} \`${target || '…'}\`\n\n` })
+          },
+        },
+      }))
+      if (touched.size) {
+        const list = [...touched].sort().map((f) => `- \`${f}\``).join('\n')
+        wv.postMessage({ type: 'delta', token: `\n\n---\n**${touched.size} file(s) changed:**\n${list}\n\n_Run **Mangaba AI: Undo Agent Session** to revert everything._` })
+      }
+      wv.postMessage({ type: 'done' })
+    } catch (e) {
+      const err = e as { name?: string; message?: string }
+      if (err?.name === 'AbortError') wv.postMessage({ type: 'done' })
+      else wv.postMessage({ type: 'error', error: err?.message ?? String(e) })
+    } finally {
+      this.importSnapshots(snap, root.uri.fsPath)
+    }
+  }
+
+  /** Lê o JSONL do hook e grava no checkpoint (caminhos relativos ao workspace). */
+  private importSnapshots(file: string, rootPath: string) {
+    let raw = ''
+    try { raw = fs.readFileSync(file, 'utf8'); fs.unlinkSync(file) } catch { return }
+    for (const line of raw.split('\n')) {
+      if (!line.trim()) continue
+      try {
+        const e = JSON.parse(line) as { path: string; before: string | null }
+        const r = path.relative(rootPath, path.resolve(rootPath, e.path))
+        if (r && !r.startsWith('..') && !path.isAbsolute(r)) this.recordCheckpoint(r, e.before)
+      } catch { /* linha inválida */ }
+    }
+  }
+
   private async stream(history: Msg[]) {
     const wv = this.view?.webview
     if (!wv) return
@@ -754,6 +830,9 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
     </button>
     <button id="attach" type="button" class="icon-btn" title="Attach file (code, text, PDF, image)" aria-label="Attach file">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M9.6 3.16 4.7 8.05a2.5 2.5 0 0 0 3.54 3.54l5.3-5.3a.75.75 0 1 1 1.06 1.06l-5.3 5.3a4 4 0 0 1-5.66-5.66l4.9-4.89a2.75 2.75 0 0 1 3.89 3.89l-4.9 4.89a1.5 1.5 0 0 1-2.12-2.12l4.54-4.54a.75.75 0 1 1 1.06 1.06L6.97 9.81a.001.001 0 0 0 0 .01.001.001 0 0 0 .01 0l4.9-4.9a1.25 1.25 0 0 0-1.77-1.77Z"/></svg>
+    </button>
+    <button id="agentbtn" type="button" class="mode-btn" aria-pressed="false" title="Agent mode: Mangaba writes and edits files directly in your workspace">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M9.5 1.5 3 9h4.25L6.5 14.5 13 7H8.75L9.5 1.5Z"/></svg><span>Agent</span>
     </button>
     <textarea id="input" rows="1" placeholder="Ask Mangaba…  ( / commands · drag files )"></textarea>
     <button id="send" type="submit" class="send-btn" title="Send" aria-label="Send"></button>

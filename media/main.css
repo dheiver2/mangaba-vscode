@@ -196,6 +196,21 @@ body {
 .icon-btn:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.16)); }
 .icon-btn svg { width: 17px; height: 17px; }
 
+/* alternância Ask/Agent */
+.mode-btn {
+  flex-shrink: 0; height: 30px; padding: 0 8px; gap: 4px;
+  display: flex; align-items: center; border-radius: 8px; cursor: pointer;
+  border: 1px solid transparent; background: transparent;
+  color: var(--vscode-foreground); opacity: .65; font: inherit; font-size: 11px; font-weight: 600;
+}
+.mode-btn svg { width: 13px; height: 13px; }
+.mode-btn:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.16)); }
+.mode-btn.on {
+  opacity: 1; color: var(--mangaba);
+  border-color: color-mix(in srgb, var(--mangaba) 55%, transparent);
+  background: color-mix(in srgb, var(--mangaba) 12%, transparent);
+}
+
 /* botão enviar — círculo laranja */
 .send-btn {
   flex-shrink: 0; width: 30px; height: 30px; padding: 0;
