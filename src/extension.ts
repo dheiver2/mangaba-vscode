@@ -2,12 +2,12 @@ import * as vscode from 'vscode'
 import { CodeIndex } from './rag'
 import { AgentRunner } from './agent'
 import { McpManager } from './mcp'
-import { runClaude, resolveClaude, AgentMode } from './claude'
+import { runClaude, resolveClaude, AgentMode, claudeVersion, latestClaudeVersion, realClaudePath } from './claude'
 import * as os from 'os'
 import * as zlib from 'zlib'
 import * as path from 'path'
 import * as fs from 'fs'
-import { stripFences, langFromExt, pdfStreamToText, redactSecrets, isInsecureUrl, pickFeatured, featuredOrDefault } from './pure'
+import { stripFences, langFromExt, pdfStreamToText, redactSecrets, isInsecureUrl, pickFeatured, featuredOrDefault, compareVersions, MIN_CLAUDE_VERSION, claudeUpdateCommand } from './pure'
 
 // Anexo analisado: imagem (visão), texto (código/PDF/dados) ou binário (só metadados).
 type FilePart = {
@@ -1041,6 +1041,15 @@ export function activate(ctx: vscode.ExtensionContext) {
     }
   }
   void keyLoaded.then(refreshStatus)
+  void (async () => {
+    const today = new Date().toISOString().slice(0, 10)
+    if (ctx.globalState.get('mangaba.claudeCheck') === today) return
+    await ctx.globalState.update('mangaba.claudeCheck', today)
+    const ver = await claudeVersion(resolveClaude(cfg().claudePath))
+    if (ver && compareVersions(ver, MIN_CLAUDE_VERSION) >= 0) return
+    const msg = ver ? `Mangaba: Claude Code v${ver} is older than the tested v${MIN_CLAUDE_VERSION}. Update for best results.` : 'Mangaba: Claude Code (claude) was not found. It powers the chat and Agent mode.'
+    if ((await vscode.window.showWarningMessage(msg, ver ? 'Update Claude Code' : 'Install Claude Code')) ) void vscode.commands.executeCommand('mangaba.updateClaude')
+  })()
   const statusIv = setInterval(refreshStatus, 45000)
   ctx.subscriptions.push(
     { dispose: () => clearInterval(statusIv) },
@@ -1112,10 +1121,20 @@ export function activate(ctx: vscode.ExtensionContext) {
       await ctx.workspaceState.update('mangaba.agentSessions', {})
       vscode.window.showInformationMessage('Mangaba: agent memory for this workspace cleared. The next request starts a fresh session (MANGABA.md is kept).')
     }),
+    vscode.commands.registerCommand('mangaba.updateClaude', async () => {
+      const bin = resolveClaude(cfg().claudePath)
+      const ver = await claudeVersion(bin)
+      const cmd = ver ? claudeUpdateCommand(realClaudePath(bin), bin) : 'npm install -g @anthropic-ai/claude-code@latest'
+      const t = vscode.window.createTerminal({ name: 'Mangaba · Claude Code update' })
+      t.show(); t.sendText(`${cmd} && claude --version`)
+    }),
     vscode.commands.registerCommand('mangaba.openSettings', async () => {
       const c = cfg()
       const has = !!(secretApiKey || c.apiKey)
       const claude = resolveClaude(c.claudePath)
+      const [ver, latest] = await Promise.all([claudeVersion(claude), latestClaudeVersion()])
+      const outdated = !!(ver && latest && compareVersions(ver, latest) < 0)
+      const tooOld = !!(ver && compareVersions(ver, MIN_CLAUDE_VERSION) < 0)
       type Item = vscode.QuickPickItem & { run: () => Thenable<unknown> | void }
       const items: Item[] = [
         { label: '$(key) Router key', description: has ? '$(pass-filled) saved in keychain' : '$(warning) not set',
@@ -1123,9 +1142,13 @@ export function activate(ctx: vscode.ExtensionContext) {
           run: () => vscode.commands.executeCommand('mangaba.setApiKey') },
         { label: '$(server) Router URL', description: c.baseUrl,
           run: () => vscode.commands.executeCommand('workbench.action.openSettings', 'mangaba.baseUrl') },
-        { label: '$(terminal) Claude Code', description: claude === 'claude' ? 'from PATH' : claude,
-          detail: 'Engine behind the chat. Set a custom path if it is not found.',
+        { label: '$(terminal) Claude Code',
+          description: !ver ? '$(error) not found' : `v${ver}` + (tooOld ? ` $(warning) below tested ${MIN_CLAUDE_VERSION}` : outdated ? ` $(arrow-up) ${latest} available` : latest ? ' $(pass-filled) up to date' : ''),
+          detail: !ver ? 'Install Claude Code, or set its path (mangaba.claudePath).' : `Engine behind chat and Agent mode · ${claude}`,
           run: () => vscode.commands.executeCommand('workbench.action.openSettings', 'mangaba.claudePath') },
+        ...(!ver || outdated || tooOld ? [{ label: !ver ? '$(cloud-download) Install Claude Code' : '$(cloud-download) Update Claude Code',
+          description: latest ? `to v${latest}` : '', detail: 'Runs in a terminal so you can follow it',
+          run: () => vscode.commands.executeCommand('mangaba.updateClaude') }] : []),
         { label: '$(link-external) Get a router key', description: 'mangabarouter.store',
           run: () => vscode.env.openExternal(vscode.Uri.parse('https://mangabarouter.store')) },
         { label: '$(settings) All Mangaba settings',

@@ -1,7 +1,7 @@
 // Motor único da extensão: o Claude Code (CLI `claude`) rodando por trás,
 // apontado ao Mangaba Router com a chave do usuário. Toda geração passa por
 // aqui — chat, agente, completions, testes, commit.
-import { spawn } from 'child_process'
+import { spawn, execFile } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -162,6 +162,29 @@ export function resolveClaude(configured?: string): string {
   ]
   for (const p of candidates) { try { fs.accessSync(p, fs.constants.X_OK); return p } catch { /* próximo */ } }
   return 'claude'
+}
+
+/** Versão instalada do Claude Code (null se não encontrado). */
+export function claudeVersion(bin: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile(bin, ['--version'], { timeout: 8000, env: { ...process.env, DISABLE_AUTOUPDATER: '1' } }, (err, out) => {
+      const m = /(\d+\.\d+\.\d+)/.exec(String(out || ''))
+      resolve(err || !m ? null : m[1])
+    })
+  })
+}
+
+/** Última versão publicada no npm (null se offline). */
+export async function latestClaudeVersion(): Promise<string | null> {
+  try {
+    const r = await fetch('https://registry.npmjs.org/@anthropic-ai/claude-code/latest', { signal: AbortSignal.timeout(6000) })
+    return r.ok ? ((await r.json()) as { version?: string }).version || null : null
+  } catch { return null }
+}
+
+/** Caminho real (segue symlinks) para descobrir como foi instalado. */
+export function realClaudePath(bin: string): string {
+  try { return fs.realpathSync(bin) } catch { return bin }
 }
 
 /** Variáveis do processo: só o Router, nunca a conta Anthropic do usuário. */

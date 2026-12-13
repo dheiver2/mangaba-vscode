@@ -58,7 +58,7 @@ Click **⚡ Agent** in the message box and describe what you want, for example *
 | `all` | Any command except the deny list. Only honored in user settings. |
 | `none` | No terminal: the agent only writes files and tells you what to run. |
 
-The deny list always blocks `sudo`, `rm -rf`, `curl`, `wget`, `git push`, `ssh`, `scp`, `dd`, `mkfs`, `diskutil` and `chmod -R`. Set `mangaba.agentModel` to use a different model for the agent, and `mangaba.agentMaxTurns` (default 150) for large projects. Agent mode needs an open folder; an empty one is fine.
+The deny list always blocks `sudo`, `rm -rf`, `curl`, `wget`, `git push`, `ssh`, `scp`, `dd`, `mkfs`, `diskutil` and `chmod -R`. Set `mangaba.agentModel` to use a different model for the agent, and `mangaba.agentMaxTurns` (default 150) for large projects. Claude Code **2.1.251 or newer** is required (tested up to 2.1.346). The gear menu shows your version and offers **Update Claude Code** when a newer one exists. Agent mode needs an open folder; an empty one is fine.
 
 ### Chat that knows your code
 
