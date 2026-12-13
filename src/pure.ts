@@ -188,3 +188,26 @@ export function pickFeatured(routerIds: string[]): Array<{ id: string; label: st
 export function featuredOrDefault(id: string | undefined): string {
   return id && FEATURED_MODELS.some((m) => m.id === id) ? id : DEFAULT_MODEL
 }
+
+/** Menor versão do Claude Code testada com esta extensão. */
+export const MIN_CLAUDE_VERSION = '2.1.251'
+
+/** Extrai "2.1.346" de "2.1.346 (Claude Code)". */
+export function parseVersion(out: string): string | null {
+  const m = /(\d+)\.(\d+)\.(\d+)/.exec(out || '')
+  return m ? m[0] : null
+}
+
+/** <0 se a<b, 0 se igual, >0 se a>b (semver numérico simples). */
+export function compareVersions(a: string, b: string): number {
+  const x = a.split('.').map(Number), y = b.split('.').map(Number)
+  for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d }
+  return 0
+}
+
+/** Comando de atualização conforme a forma de instalação (caminho real do binário). */
+export function claudeUpdateCommand(realBin: string, bin: string): string {
+  if (/Caskroom/i.test(realBin)) return 'brew upgrade --cask claude-code'
+  if (/node_modules[\\/]@anthropic-ai[\\/]claude-code/.test(realBin)) return 'npm install -g @anthropic-ai/claude-code@latest'
+  return `"${bin}" update`
+}

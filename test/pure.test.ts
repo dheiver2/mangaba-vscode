@@ -171,3 +171,15 @@ test('featuredOrDefault cai no titan fora da lista', () => {
   assert.equal(featuredOrDefault('mangaba-vl'), 'mangaba-titan')
   assert.equal(featuredOrDefault(undefined), 'mangaba-titan')
 })
+
+import { parseVersion, compareVersions, claudeUpdateCommand, MIN_CLAUDE_VERSION } from '../src/pure'
+test('versão do Claude Code: parse, comparação e comando de atualização', () => {
+  assert.equal(parseVersion('2.1.346 (Claude Code)'), '2.1.346')
+  assert.equal(parseVersion('nada'), null)
+  assert.ok(compareVersions('2.1.251', '2.1.346') < 0)
+  assert.ok(compareVersions('2.10.0', '2.9.9') > 0)
+  assert.equal(compareVersions(MIN_CLAUDE_VERSION, MIN_CLAUDE_VERSION), 0)
+  assert.match(claudeUpdateCommand('/opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe', 'c'), /^npm install -g/)
+  assert.match(claudeUpdateCommand('/opt/homebrew/Caskroom/claude-code/2.1/claude', 'c'), /^brew upgrade --cask/)
+  assert.equal(claudeUpdateCommand('/Users/x/.local/share/claude/versions/2.1', '/Users/x/.local/bin/claude'), '"/Users/x/.local/bin/claude" update')
+})

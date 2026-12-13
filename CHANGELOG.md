@@ -3,6 +3,16 @@
 All notable changes to **Mangaba AI for VS Code** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.14.1] — 2026-12-13
+
+### Added
+- **Claude Code version in Settings**: the gear menu shows the installed Claude Code version, whether it is up to date (checked against npm) and a warning when it is older than the tested minimum (2.1.251).
+- **Update Claude Code** command: picks the right updater for how it was installed (npm global, Homebrew cask or native installer) and runs it in a terminal you can follow. Also offered as **Install Claude Code** when it is missing.
+- A once-a-day notice when Claude Code is missing or below the tested minimum.
+
+### Verified
+- Chat, Agent mode (safe commands, deny list, session resume) and the headless browser re-tested on Claude Code 2.1.346.
+
 ## [0.14.0] — 2026-12-13
 
 ### Highlights
@@ -201,6 +211,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Added
 - First release: streaming chat in the Activity Bar and Explain Selection.
 
+[0.14.1]: https://github.com/dheiver2/mangaba-vscode/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/dheiver2/mangaba-vscode/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/dheiver2/mangaba-vscode/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/dheiver2/mangaba-vscode/compare/v0.11.10...v0.12.0
