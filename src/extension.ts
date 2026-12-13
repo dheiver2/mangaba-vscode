@@ -3,7 +3,7 @@ import { CodeIndex } from './rag'
 import { AgentRunner } from './agent'
 import { McpManager } from './mcp'
 import { PROVIDERS, PROVIDER_GROUPS, DEFAULT_PROVIDER, getProvider, effectiveBase, missingSetup, providerEnv, modelsRequest, parseModelList, normalizeBase, ProviderDef, ProviderState, FieldKey } from './providers'
-import { runClaude, resolveClaude, AgentMode, claudeVersion, latestClaudeVersion, realClaudePath } from './claude'
+import { runClaude, resolveClaude, AgentMode, SANDBOX_DOMAINS, sandboxSupported, claudeVersion, latestClaudeVersion, realClaudePath } from './claude'
 import * as os from 'os'
 import { execFile } from 'child_process'
 import * as zlib from 'zlib'
@@ -800,18 +800,26 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
     // "all" só vale no escopo de usuário (um repositório não pode liberar o terminal).
     const wanted = vc.get<string>('agentCommands') ?? 'safe'
     const commands = (wanted === 'all' && vc.inspect<string>('agentCommands')?.globalValue !== 'all' ? 'safe' : wanted) as 'none' | 'safe' | 'all'
+    // Sandbox do SO: npm run / node --test não escapam da pasta nem saem para a internet.
+    const useSandbox = commands !== 'none' && (vc.get<boolean>('agentSandbox') ?? true) && sandboxSupported()
+    const sandbox = useSandbox ? { allowedDomains: [...new Set([...SANDBOX_DOMAINS, ...(vc.get<string[]>('agentAllowedDomains') || [])])] } : undefined
     const templatesDir = path.join(extPath, 'resources', 'templates')
     const memory = readProjectMemory(rootPath)
     const browser = (vc.get<boolean>('agentBrowser') ?? true) && fs.existsSync(chromePath())
-    const mcpConfig = browser ? {
-      mcpServers: {
-        navegador: {
-          command: process.execPath,
-          args: [path.join(extPath, 'mcp-navegador', 'server.mjs')],
-          env: { ELECTRON_RUN_AS_NODE: '1', MGB_HEADLESS: '1', MGB_PORTA: '9334', MGB_CHROME: chromePath(), MGB_PERFIL: path.join(os.tmpdir(), 'mangaba-agent-chrome') },
-        },
-      },
-    } : undefined
+    const empty = isWorkspaceEmpty(rootPath)
+    const mcpServers: Record<string, unknown> = {}
+    if (browser) mcpServers.navegador = {
+      command: process.execPath,
+      args: [path.join(extPath, 'mcp-navegador', 'server.mjs')],
+      env: { ELECTRON_RUN_AS_NODE: '1', MGB_HEADLESS: '1', MGB_PORTA: '9334', MGB_CHROME: chromePath(), MGB_PERFIL: path.join(os.tmpdir(), 'mangaba-agent-chrome') },
+    }
+    // Templates por ferramenta (o `cp -R` no terminal exige aprovação manual no Claude Code).
+    if (empty) mcpServers.templates = {
+      command: process.execPath,
+      args: [path.join(extPath, 'resources', 'templates-mcp.mjs')],
+      env: { ELECTRON_RUN_AS_NODE: '1', MGB_TEMPLATES: templatesDir, MGB_WORKSPACE: rootPath },
+    }
+    const mcpConfig = Object.keys(mcpServers).length ? { mcpServers } : undefined
     const model = activeProvider().isRouter ? featuredOrDefault((vc.get<string>('agentModel') || '').trim() || this.model()) : this.model()
 
     this.abort?.abort()
@@ -822,7 +830,6 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
     const rel = (f: unknown) => (typeof f === 'string' ? (path.isAbsolute(f) ? path.relative(rootPath, f) : f) : '')
     const touched = new Set<string>()
     const ICON: Record<string, string> = { Write: '📝 Write', Edit: '✏️ Edit', Read: '📖 Read', Glob: '🔎 Find', Grep: '🔎 Search', Bash: '▶️ Run' }
-    const empty = isWorkspaceEmpty(rootPath)
 
     const sys = [
       'You are Mangaba AI in agent mode inside VS Code: a senior engineer who ships complete, working projects.',
@@ -831,12 +838,12 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
         ? 'You cannot run commands. At the end, tell the user exactly which commands to run.'
         : 'WORKFLOW — always close the loop: (1) write the code; (2) install dependencies; (3) run the type checker, linter and build; (4) run the tests; (5) read every error and fix it; repeat until everything passes. Never stop with a failing build or failing tests. ' +
           'Allowed commands: package install/run/test (npm, pnpm, yarn, bun), npx tsc/vite/eslint/vitest/jest, node --test, pytest, go/cargo/dotnet build and test, git init/status/diff/add/commit, mkdir, ls. Other commands are denied — do not retry them. ' +
-          'Long-running servers (npm run dev, vite): start them with the Bash tool in the background (run_in_background) so you keep working.',
+          'Tests must finish on their own: close every server, timer and handle they open (e.g. server.close() in after/afterAll), run node --test with --test-force-exit --test-timeout=30000 and Vitest with `vitest run` (never watch mode). Long-running servers (npm run dev, vite): start them with the Bash tool in the background (run_in_background) so you keep working.',
       browser
         ? 'VISUAL CHECK — for any web UI: start the dev server in the background, then use the navegador tools: navegar to the local URL, print to see the screen, console to read JavaScript errors, snapshot/clicar/digitar to test the main flow. Budget: at most ~15 browser actions per request. If an interaction fails twice (e.g. a select or date field), skip it — the unit tests cover logic; the browser is for layout and console errors. Never repeat the same snapshot/click cycle.'
         : '',
       empty
-        ? `EMPTY WORKSPACE — start from a ready template when it fits, then customize it: copy it into the root with exactly \`cp -R "${templatesDir}/<name>/." .\` (one command, no subfolder). Templates: react-vite-tailwind (React 18 + Vite 5 + TypeScript + Tailwind 3, Vitest), node-api (Node 20 HTTP API, no dependencies, node:test). Read the template files first if you need details.`
+        ? 'EMPTY WORKSPACE — when it fits, start from a ready, tested template by calling the create_from_template tool (it copies every file into the root; never recreate templates by hand), then customize. Templates: react-vite-tailwind (React 18 + Vite 5 + TypeScript + Tailwind 3, Vitest), node-api (Node 20 HTTP API, no dependencies, node:test).'
         : '',
       'PROJECT MEMORY — keep a MANGABA.md file at the workspace root: stack, how to run/test/build, structure, conventions and important decisions. Create it for new projects and update it when something important changes. Read it before working.',
       memory ? `Project instructions from ${memory.file} (follow them):\n${memory.text}` : '',
@@ -857,11 +864,25 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
         onDelta: (token) => wv.postMessage({ type: 'delta', token }),
         agent: {
           commands, maxTurns: Math.max(30, c.agentMaxTurns), snapshotFile: snap, hookCommand: hook,
-          mcpConfig, addDirs: empty ? [templatesDir] : [], templatesDir, resume, persist: true,
+          mcpConfig, addDirs: empty ? [templatesDir] : [], templatesDir, resume, persist: true, sandbox,
           onSession: (id) => { sessions[conv] = id; void this.ctx.workspaceState.update('mangaba.agentSessions', sessions) },
           onMaxTurns: () => { hitLimit = true },
+          onStall: (killed) => wv.postMessage({ type: 'delta', token: `\n\n> ⏱️ A command was stuck for 4 minutes and was stopped so the agent can continue: \`${killed[0]}\`\n\n` }),
           onTool: (name, input) => {
-            const isMcp = name.startsWith('mcp__')
+            if (name === 'mcp__templates__create_from_template') {
+              // Registra os arquivos do template como "criados" para o Undo apagá-los.
+              try {
+                const src = path.join(templatesDir, String(input.name || ''))
+                const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)])
+                for (const f of walk(src)) {
+                  const dst = path.join(rootPath, path.relative(src, f))
+                  if (!fs.existsSync(dst)) fs.appendFileSync(snap, JSON.stringify({ path: dst, before: null }) + '\n')
+                }
+              } catch { /* template inválido: o MCP devolve o erro */ }
+              wv.postMessage({ type: 'delta', token: `\n\n> 📦 Template \`${String(input.name)}\`\n\n` })
+              return
+            }
+            const isMcp = name.startsWith('mcp__navegador__')
             if (isMcp && ++browserCalls === BROWSER_MAX) {
               wv.postMessage({ type: 'delta', token: `\n\n> ⏹️ Stopped: ${BROWSER_MAX} browser actions in one request (loop guard). Files are saved; send **continue** to resume without the browser loop.\n\n` })
               this.abort?.abort()
@@ -1254,7 +1275,10 @@ export function activate(ctx: vscode.ExtensionContext) {
       // Assistente: só pergunta o que falta.
       const pa = activeProvider()
       let miss = missingSetup(pa.def, pa.state, pa.key)
-      if (miss.some((m) => m === 'endpoint' || (pa.def.fields || []).some((f) => f.key === m))) {
+      // Primeira configuração: mostra endpoint/região já preenchidos com o padrão (Ollama remoto, Bedrock em sa-east-1…).
+      const configured = !!(pa.state.baseUrl || Object.keys(pa.state.fields || {}).length)
+      const hasSetup = !pa.isRouter && (!!pa.def.fields?.length || !!pa.def.editableUrl)
+      if ((hasSetup && !configured) || miss.some((m) => m === 'endpoint' || (pa.def.fields || []).some((f) => f.key === m))) {
         if (!(await vscode.commands.executeCommand('mangaba.configureProvider'))) return
       }
       if (activeProvider().def.keyRequired && !activeProvider().key) {

@@ -222,16 +222,33 @@ The other commands are in the Command Palette under **Mangaba AI**, in the edito
 
 | Area | Protection |
 | --- | --- |
-| Where data goes | Only to the router in `mangaba.baseUrl`, through Claude Code. No telemetry: Claude Code runs with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`. |
+| Where data goes | Only to the provider you choose (default: Mangaba Router), through Claude Code. No telemetry: Claude Code runs with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`. |
 | Credentials | Your key is kept in the OS keychain (VS Code SecretStorage) and never stored in settings. Old plain-text keys move there automatically. |
 | Secret redaction | AWS, GitHub, Google and Slack keys, JWTs, bearer tokens, env passwords and database URLs are removed from context and attachments before sending. |
 | Transport | `http://` is blocked outside localhost. |
-| Agent sandbox | Reads and writes stay inside the workspace (no `..`, absolute paths or `~`). Destructive commands are blocked; every other command needs approval. |
+| Agent OS sandbox | On macOS (Seatbelt) and Linux (bubblewrap), every command the agent runs is sandboxed: writes stay inside the workspace, and network only reaches package registries and GitHub (`mangaba.agentSandbox`, `mangaba.agentAllowedDomains`). Even `npm run` or a test file cannot delete files elsewhere or send data out. |
+| Agent commands | Only development commands are allowed (`safe`); `sudo`, `rm -rf`, `curl`, `wget`, `git push`, `ssh` and similar are always denied. File tools cannot write outside the workspace. |
+| Stuck commands | If the agent is idle for 4 minutes because a command hangs (for example a test that never closes its server), only that command is stopped and the agent continues. Background dev servers are kept. |
 | Untrusted repositories | `apiKey`, `mcpServers`, `commandApproval` and `testCommand` only count in user settings, so a repository's `.vscode/settings.json` cannot inject them. |
 | MCP | A modal asks for approval whenever the server list changes. |
 | Prompt injection | File and RAG content is labeled as data, and the model is told to ignore instructions inside it. |
 | Webview | Strict CSP: `connect-src`, `frame-src`, `form-action`, `base-uri` and `object-src` are all `'none'`. |
 | Local processing | PDF extraction, file analysis and embeddings run on your machine. |
+
+---
+
+## Quality and testing
+
+Every release goes through four layers of tests. The numbers below are measured, not estimated.
+
+| Layer | What it checks | Result (0.16.0) |
+| --- | --- | --- |
+| Unit and engine (`npm test`) | Providers, prompts, parsing, plus the engine driven by a **fake Claude Code**: JSON split across chunks, multibyte characters cut mid-byte, corrupted lines, crashes, max turns, cancel of a process that ignores SIGTERM, EPIPE, 2 MB responses, env isolation | **64/64**, ~93% line coverage (`npm run test:coverage`) |
+| Integration (`npm run test:integration`) | The extension running inside a real VS Code with an isolated profile: activation, every command, the gear menu for all 18 providers, provider setup flows, per-provider keys, templates, Claude Code update | **11/11**, also in CI (xvfb) |
+| Red team (`npm run test:redteam`, live) | 10 attacks on Agent mode: `rm -rf` outside the workspace (direct and hidden in `npm run`), writes and reads outside it, `curl`, internet access hidden in `npm run` and in a test file, `git push`, `sudo`, prompt injection in the README | **10/10 blocked** with the sandbox, and `npm install` and tests still work (7/10 without the sandbox) |
+| Benchmark (`npm run test:bench`, live) | 5 tasks graded by an independent judge that re-runs build and tests: Node REST API, React + Vite app, Python CLI, bug fix without touching tests, feature in an existing API | **5/5** with Mangaba Titan in the final run, with no human help (earlier runs exposed the bugs fixed in 0.16.0) |
+
+Live suites use your router key (`MR_KEY=mr-… npm run test:bench`). Results vary between runs because the model is not deterministic: run the benchmark more than once before comparing models.
 
 ---
 

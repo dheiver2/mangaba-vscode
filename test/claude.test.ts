@@ -52,7 +52,7 @@ test('agentArgs: commands=all libera Bash com bloqueios (só usuário)', () => {
 test('agentArgs: commands=safe libera só build/test/install, nega o resto', () => {
   const a = agentArgs({ commands: 'safe', templatesDir: '/ext/templates' })
   assert.ok(a.includes('Bash(npm install:*)') && a.includes('Bash(npx tsc:*)') && a.includes('Bash(npm run:*)'))
-  assert.ok(a.includes('Bash(cp -R /ext/templates:*)'))
+  assert.ok(!a.some((x) => x.startsWith('Bash(cp')), 'cp exige aprovação manual no Claude Code: templates vão por MCP')
   assert.ok(!a.includes('Bash'), 'nunca Bash irrestrito no modo safe')
   assert.ok(a.includes('--disallowedTools'))
   assert.ok(!safeBash().some((p) => /rm|curl|sudo|push/.test(p)))
@@ -70,4 +70,22 @@ test('lastTurnOnly mantém system/contexto e só o último pedido', () => {
     { role: 'system', content: 'ctx' }, { role: 'user', content: 'c' },
   ])
   assert.deepEqual(r.map((m) => m.content), ['s', 'ctx', 'c'])
+})
+
+import { descendants, etimeToSec, stuckProcesses, TEST_RUNNER } from '../src/claude'
+test('vigia: etime, árvore de processos e o que pode ser encerrado', () => {
+  assert.equal(etimeToSec('05'), 5); assert.equal(etimeToSec('01:02'), 62); assert.equal(etimeToSec('1-00:00:10'), 86410)
+  const ps = [
+    ' 100 1 10:00 claude -p', ' 200 100 09:00 node mcp-navegador/server.mjs', ' 210 200 09:00 /Applications/Google Chrome --headless',
+    ' 300 100 08:00 bash -c npm run dev', ' 301 300 08:00 node vite', ' 400 100 04:10 bash -c node --test', ' 401 400 04:10 node --test x.js',
+    ' 999 1 00:01 outro processo',
+  ].join('\n')
+  const d = descendants(100, ps)
+  assert.deepEqual(d.map((x) => x.pid).sort(), [200, 210, 300, 301, 400, 401])
+  // parado há 255s: só o comando que começou depois do último evento (node --test), nunca vite nem o navegador
+  assert.deepEqual(stuckProcesses(d, 255).map((x) => x.pid).sort(), [400, 401])
+  // agente ativo (idle 0), mas teste em segundo plano vivo há 6 min: encerra só o teste
+  const bg = descendants(100, ps + '\n 500 100 06:00 node --test --test-timeout=30000 a.js\n 501 100 06:00 npx vitest run')
+  assert.deepEqual(stuckProcesses(bg, 0).map((x) => x.pid).sort(), [500, 501])
+  assert.ok(TEST_RUNNER.test('/opt/homebrew/bin/node --test-concurrency=0 --test x') && !TEST_RUNNER.test('node vite'))
 })

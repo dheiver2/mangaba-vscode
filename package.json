@@ -2,7 +2,7 @@
   "name": "mangaba-ai",
   "displayName": "Mangaba AI",
   "description": "AI pair programmer powered by Claude Code on Mangaba Router: chat, autonomous agent with diff review and rollback, inline edits, PDF/image analysis, local RAG and MCP tools.",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "publisher": "mangaba-ai",
   "icon": "media/icon-128.png",
   "license": "MIT",
@@ -492,6 +492,19 @@
           ],
           "markdownDescription": "Terminal access in **Agent mode**. `safe` lets the agent install, build, test and fix its own errors in a loop. `all` is honored only in user settings."
         },
+        "mangaba.agentSandbox": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Run the agent's terminal commands inside the **OS sandbox** (Seatbelt on macOS, bubblewrap on Linux): writes stay inside the workspace and network only reaches package registries and GitHub — so even `npm run` or a test file cannot touch files elsewhere or send data out. Not available on Windows."
+        },
+        "mangaba.agentAllowedDomains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Extra domains the sandboxed agent may reach (besides npm, PyPI, Go, crates.io and GitHub), e.g. `api.example.com`."
+        },
         "mangaba.agentBrowser": {
           "type": "boolean",
           "default": true,
@@ -640,14 +653,19 @@
     "build": "node esbuild.js",
     "watch": "node esbuild.js --watch",
     "vscode:prepublish": "node esbuild.js --production",
-    "test": "tsx --test test/*.test.ts",
+    "test": "tsx --test --test-timeout=20000 test/*.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:navegador": "node mcp-navegador/test.mjs",
-    "package": "npx --yes @vscode/vsce package"
+    "package": "npx --yes @vscode/vsce package",
+    "test:coverage": "node --import tsx --test --experimental-test-coverage --test-timeout=20000 test/*.test.ts",
+    "test:integration": "npm run build && node test/integration/run.mjs",
+    "test:redteam": "tsx test/live/redteam.ts sandbox",
+    "test:bench": "tsx test/live/bench.ts"
   },
   "devDependencies": {
     "@types/node": "^20",
     "@types/vscode": "^1.85.0",
+    "@vscode/test-electron": "^2.5.2",
     "esbuild": "^0.24.0",
     "tsx": "^4.19.2",
     "typescript": "^5"

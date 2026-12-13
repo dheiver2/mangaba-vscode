@@ -18,6 +18,9 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # Suíte dentro de um VS Code real (perfil isolado, display virtual).
+      - name: Integration tests (VS Code)
+        run: xvfb-run -a node test/integration/run.mjs
       # Auditoria de dependências de produção. A cadeia onnxruntime-web →
       # onnx-proto → protobufjs é conhecida, NÃO é empacotada no vsix
       # (.vscodeignore) e nunca carrega em Node — vira warning, não falha.

@@ -3,6 +3,39 @@
 All notable changes to **Mangaba AI for VS Code** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.16.0] — 2026-12-13
+
+### Highlights
+**Measured and hardened.** Agent mode now runs inside the OS sandbox and blocked 10 out of 10 attacks in a live red-team suite, up from 7 out of 10, while `npm install` and tests keep working. An independent benchmark judge approved 5 of 5 real projects in the final run, with no human help. Four layers of tests now run on every release, including a suite inside a real VS Code.
+
+### Security
+- **OS sandbox for agent commands** (`mangaba.agentSandbox`, on by default on macOS and Linux): writes are confined to the workspace, and network reaches only package registries and GitHub (`mangaba.agentAllowedDomains` adds more). This closes two bypasses the red team found: `rm -rf` outside the workspace hidden in an `npm run` script, and internet access from `npm run` or a test file.
+- Package caches (npm, yarn, pip) go to `node_modules/.cache` inside the sandbox, so installs work without writing outside the project.
+
+### Fixed
+- **Stuck commands no longer freeze the agent.** A test that never closed its server held the agent for more than 11 minutes, and Claude Code's own command timeout did not stop it. A watchdog now stops only the command that hung, after 4 idle minutes, and the agent continues. Background dev servers and the browser are kept.
+- Engine: the final answer is no longer lost when the last output line has no newline.
+- Engine: **Stop** now ends even a process that ignores SIGTERM (SIGKILL after 2 s), so the chat cannot hang.
+- Engine: a process that exits before reading its input no longer risks an EPIPE crash in the extension host.
+- Provider setup: picking Ollama, LM Studio, a custom endpoint, Bedrock, Vertex or Foundry now shows the endpoint, region or project fields on first use, pre-filled with defaults. Before, a remote Ollama or a Bedrock region other than `us-east-1` could not be set from the wizard.
+- The agent is told that tests must exit on their own (close servers, `--test-force-exit`, `--test-timeout`, `vitest run`). The watchdog also stops test runners that are still alive after 5 minutes, including ones started in the background.
+- **Templates now really work.** Claude Code always asks for manual approval on `cp` with flags, so the agent could never copy a template and rebuilt the files by hand, sometimes leaving out `package.json`. Templates now come from a dedicated MCP tool, `create_from_template`, which copies deterministically, refuses to overwrite, and records the files so **Undo** removes them.
+- MCP tools load up front (`ENABLE_TOOL_SEARCH=false`) instead of being deferred, so the agent always sees the browser and template tools.
+
+### Benchmark history (Mangaba Titan, 5 tasks)
+| Run | Result | What it revealed |
+| --- | --- | --- |
+| 1 | 5/5 | Only after the tester killed a test that hung for more than 11 minutes |
+| 2 | stopped | The first watchdog missed tests started in the background |
+| 3 | 3/5 (4/5 real) | `cp` of templates always denied; judge miscounted Vitest output (ANSI colors) |
+| 4 | 4/5 | Deferred MCP tools; the Node API task ran out of turns |
+| Final | **5/5** | No human help; Node API in 57 s (was 752 s) |
+
+### Added
+- `npm run test:integration`: 11 tests inside a real VS Code with an isolated profile, also in CI under xvfb.
+- Engine robustness suite with a fake Claude Code (14 scenarios), and `npm run test:coverage` (about 93% line coverage).
+- Live suites: `npm run test:redteam` (10 attacks plus 2 legitimate uses) and `npm run test:bench` (5 tasks graded by an independent judge).
+
 ## [0.15.0] — 2026-12-13
 
 ### Highlights
@@ -235,6 +268,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Added
 - First release: streaming chat in the Activity Bar and Explain Selection.
 
+[0.16.0]: https://github.com/dheiver2/mangaba-vscode/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/dheiver2/mangaba-vscode/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/dheiver2/mangaba-vscode/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/dheiver2/mangaba-vscode/compare/v0.13.0...v0.14.0
