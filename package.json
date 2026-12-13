@@ -1,7 +1,7 @@
 {
   "name": "mangaba-ai",
   "displayName": "Mangaba AI",
-  "description": "The sovereign Brazilian AI copilot: chat, autonomous agent, code editing, attachments (PDF/image) and RAG — works out of the box or 100% on your own infrastructure (OpenAI-compatible).",
+  "description": "AI pair programmer powered by Claude Code on Mangaba Router: chat, autonomous agent with diff review and rollback, inline edits, PDF/image analysis, local RAG and MCP tools.",
   "version": "0.13.0",
   "publisher": "mangaba-ai",
   "icon": "media/icon-128.png",
@@ -39,7 +39,7 @@
     "rag",
     "mcp",
     "open source ai",
-    "openai-compatible",
+    "claude code",
     "code assistant",
     "pair programming"
   ],
@@ -406,15 +406,27 @@
       {
         "id": "mangaba.getStarted",
         "title": "Get started with Mangaba AI",
-        "description": "Set up and use the sovereign Brazilian AI Mangaba inside VS Code.",
+        "description": "Connect Claude Code to Mangaba Router and start coding with AI in two minutes.",
         "steps": [
           {
-            "id": "open",
-            "title": "Open the chat — it already works",
-            "description": "Click the **Mangaba AI** icon in the Activity Bar (or `Ctrl/Cmd+Alt+M`) and start chatting. The extension **comes already connected** to the Mangaba server — no setup needed.\n\n[Open chat](command:mangaba.openChat)",
+            "id": "connect",
+            "title": "Connect: Claude Code + your router key",
+            "description": "Mangaba AI runs **Claude Code** behind the scenes, served by Mangaba Router.\n\n1. Install the CLI: `npm i -g @anthropic-ai/claude-code`\n2. Paste your `mr-…` key from [mangabarouter.store](https://mangabarouter.store). It is stored in your OS keychain.\n\n[Set router key](command:mangaba.setApiKey)",
             "media": {
               "image": "media/icon-128.png",
-              "altText": "Mangaba AI"
+              "altText": "Connect"
+            },
+            "completionEvents": [
+              "onCommand:mangaba.setApiKey"
+            ]
+          },
+          {
+            "id": "open",
+            "title": "Open the chat",
+            "description": "Click **Mangaba AI** in the Activity Bar (or press `Ctrl/Cmd+Alt+M`) and ask anything. The active file and selection go along as context.\n\n[Open chat](command:mangaba.openChat)",
+            "media": {
+              "image": "media/demo.gif",
+              "altText": "Mangaba AI chat"
             }
           },
           {
@@ -468,7 +480,7 @@
           {
             "id": "config",
             "title": "(Optional) Use your own server",
-            "description": "For full sovereignty, point `mangaba.baseUrl` to your OpenAI-compatible endpoint — your code never leaves your infrastructure.\n\n[Open settings](command:workbench.action.openSettings?%22mangaba%22)",
+            "description": "For full sovereignty, point `mangaba.baseUrl` to a Mangaba Router on your own infrastructure. Claude Code will talk only to it.\n\n[Open settings](command:workbench.action.openSettings?%22mangaba%22)",
             "media": {
               "image": "media/icon-128.png",
               "altText": "Settings"

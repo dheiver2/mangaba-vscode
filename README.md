@@ -1,111 +1,97 @@
-# Mangaba AI para VS Code
+# Mangaba AI for VS Code
 
-[![Open VSX Version](https://img.shields.io/open-vsx/v/mangaba-ai/mangaba-ai?label=open%20vsx&color=C160EF)](https://open-vsx.org/extension/mangaba-ai/mangaba-ai)
-[![Open VSX Downloads](https://img.shields.io/open-vsx/dt/mangaba-ai/mangaba-ai?color=C160EF)](https://open-vsx.org/extension/mangaba-ai/mangaba-ai)
-[![Version](https://img.shields.io/visual-studio-marketplace/v/mangaba-ai.mangaba-ai?label=marketplace&color=E94A12)](https://marketplace.visualstudio.com/items?itemName=mangaba-ai.mangaba-ai)
+[![Marketplace](https://img.shields.io/visual-studio-marketplace/v/mangaba-ai.mangaba-ai?label=marketplace&color=E94A12)](https://marketplace.visualstudio.com/items?itemName=mangaba-ai.mangaba-ai)
 [![Installs](https://img.shields.io/visual-studio-marketplace/i/mangaba-ai.mangaba-ai?color=3DA639)](https://marketplace.visualstudio.com/items?itemName=mangaba-ai.mangaba-ai)
+[![Open VSX](https://img.shields.io/open-vsx/v/mangaba-ai/mangaba-ai?label=open%20vsx&color=C160EF)](https://open-vsx.org/extension/mangaba-ai/mangaba-ai)
 [![VS Code](https://img.shields.io/badge/VS%20Code-1.85%2B-007ACC?logo=visualstudiocode&logoColor=white)](https://code.visualstudio.com/)
-[![Soberano](https://img.shields.io/badge/dados-100%25%20na%20sua%20infra-3DA639)](https://mangaba.chat)
-[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Feito no Brasil](https://img.shields.io/badge/Feito%20no-Brasil-009B3A)](https://mangaba.chat)
+[![CI](https://github.com/dheiver2/mangaba-vscode/actions/workflows/ci.yml/badge.svg)](https://github.com/dheiver2/mangaba-vscode/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**O copiloto de IA brasileiro e soberano — dentro do seu VS Code.**
-Chat, edição de código, agente autônomo e busca no repositório usando os modelos **self-hosted** da Mangaba. Por trás roda o **Claude Code** (CLI `claude`) apontado ao Mangaba Router com a sua chave `mr-…`. Seu código **não sai da sua infraestrutura**.
+An AI pair programmer that runs **Claude Code** as its engine, served by **Mangaba Router** models hosted in Brazil. You get chat, inline edits, an autonomous agent, local codebase search (RAG) and file analysis in one panel. Your code goes only to the router you configure.
 
-<img src="media/demo.gif" alt="Chat da Mangaba AI respondendo com tabela markdown e bloco de código com Aplicar/Inserir/Copiar" width="380" />
+<img src="media/demo.gif" alt="Mangaba AI chat answering with a markdown table and a code block with Apply, Insert and Copy actions" width="420" />
 
 ---
 
-## Por que Mangaba
+## Contents
 
-Copilot, Cursor e Cody são excelentes — mas mandam seu código para servidores de terceiros. A Mangaba entrega a mesma experiência **on-premises**, onde eles não podem ir:
-
-- **Soberania total** — roda no seu servidor; nada trafega para fora. Ideal para governo, bancos, saúde, jurídico e defesa.
-- **Sem lock-in** — endpoint OpenAI-compatível; troque de modelo sem reescrever nada.
-- **LGPD por construção** — as chamadas saem do *host* da extensão (Node), não do navegador; sem CORS, sem expor credenciais.
-- **Custo previsível** — sua infra, seu controle.
+[Quick start](#quick-start) · [Features](#features) · [How it works](#how-it-works) · [Keyboard shortcuts](#keyboard-shortcuts) · [Settings](#settings) · [Privacy and security](#privacy-and-security) · [Enterprise](#enterprise-and-self-hosting) · [Troubleshooting](#troubleshooting) · [FAQ](#faq) · [Release notes](#release-notes)
 
 ---
 
-## Recursos em um relance
+## Quick start
 
-| Categoria | O que faz |
+| Step | Action |
 | --- | --- |
-| **Chat** | Painel na Activity Bar com streaming, markdown e **syntax highlighting**; seletor de modelo ao vivo; histórico de conversas. **Regenerar/editar/copiar** mensagens, **comandos `/`**, **exportar em Markdown**, contador de tokens e **status do servidor** na barra inferior. |
-| **Anexos & análise de arquivos** | **Arraste, cole ou anexe** qualquer arquivo — código, texto, JSON/CSV, logs, **PDF** (texto extraído automaticamente) e **imagens** (visão). Vários de uma vez, com chips por tipo. |
-| **Editar código** | Botões **Aplicar / Inserir / Copiar** em cada bloco; **diff de revisão** antes de aplicar; **Editar seleção** por instrução (`Ctrl/Cmd+Alt+K`). |
-| **Agente autônomo** | Planeja, lê, edita, **roda comandos no terminal (com aprovação)** e **verifica rodando os testes** — em laço, com **checkpoints/rollback**. |
-| **RAG @codebase** | Indexa o repositório com **embeddings locais** e injeta os trechos relevantes automaticamente. |
-| **Integrações** | **MCP** (conecte ferramentas externas) e **Git** (gera a mensagem de commit a partir do diff). |
-| **Produtividade** | Corrigir erros pela lâmpada, gerar testes, explicar seleção, `@`-contexto, autocompletar inline (opt-in). |
+| 1. Install Claude Code | `npm i -g @anthropic-ai/claude-code` (the extension finds it in Homebrew, `~/.local/bin` or your `PATH`). |
+| 2. Add your router key | Command Palette → **Mangaba AI: Set API Key (secure)** → paste your `mr-…` key from [mangabarouter.store](https://mangabarouter.store). |
+| 3. Open the chat | Click **Mangaba AI** in the Activity Bar, or press `Cmd+Alt+M` / `Ctrl+Alt+M`. |
+| 4. Pick a model | Use the selector at the top of the panel. It lists the models your key can use. |
+
+The **Mangaba** item in the status bar shows whether the router is reachable and which model is active.
+
+> You do not need an Anthropic account. The extension starts Claude Code with your router key only, and removes any `ANTHROPIC_API_KEY` from that process.
 
 ---
 
-## Início rápido
+## Features
 
-**Funciona de fábrica** — a extensão já vem conectada ao servidor Mangaba, sem configurar nada.
+### Chat that knows your code
 
-1. Instale a extensão e abra o ícone **Mangaba AI** na Activity Bar (ou `Ctrl/Cmd+Alt+M`).
-2. Escolha o **modelo** no seletor do topo do painel e converse — digite **`/`** para ver os comandos rápidos.
-3. Para trazer o código junto, deixe o arquivo aberto (contexto automático), use o botão **`@`** ou **arraste arquivos** para o chat.
-4. Selecione um trecho e use o menu de contexto: **Explicar**, **Editar (IA)** ou **Gerar testes**.
-5. *(Opcional, empresas)* aponte `mangaba.baseUrl` para o **seu** servidor OpenAI-compatível — soberania total.
+- Streaming replies with markdown, tables and syntax highlighting.
+- **Automatic context**: the active file and selection go with your question (`mangaba.includeActiveFile`).
+- **`@` context**: add a file, the current selection, workspace errors or any file you pick.
+- **Slash commands**: `/explain`, `/tests`, `/doc`, `/refactor`, `/fix`, `/export`, `/clear`.
+- **Clickable paths**: `src/app.ts:42` in a reply opens the file at that line.
+- Regenerate, edit and resend (`↑` in an empty box), copy, stop (`Esc`), estimated token counter, saved conversations, Markdown export.
 
-O ícone **Mangaba na barra de status** (canto inferior) mostra se o servidor está online e qual modelo está ativo.
+### Attachments and file analysis
 
----
+Drag and drop, paste (`Cmd/Ctrl+V`) or use the paperclip to attach several files at once. Each file is analyzed on your machine first:
 
-## Anexar e analisar arquivos
-
-Três formas de anexar (como nas grandes IAs):
-
-- **Arraste e solte** arquivos sobre o campo de mensagem;
-- **Cole** (`Ctrl/Cmd+V`) um arquivo ou imagem da área de transferência;
-- Clique no **clipe** para escolher no seletor do sistema (vários de uma vez).
-
-A análise é feita **no host** conforme o tipo:
-
-| Tipo | O que acontece |
+| Type | What is sent |
 | --- | --- |
-| Código / texto / JSON / CSV / logs | Conteúdo lido e enviado ao modelo (com nome do arquivo e linguagem). |
-| **PDF** | Texto **extraído automaticamente** (resolve fontes/encodings via pdfjs; parser próprio como reserva). |
-| **Imagem** | Enviada ao modelo de **visão** (use `mangaba-vl` ou `mangaba-titan`). |
-| Binário | Anexado como referência (metadados), sinalizado como não analisável. |
+| Code, text, JSON, CSV, logs | The content, with file name and language (truncated at 20,000 characters, with a notice). |
+| PDF | Text extracted locally with pdf.js, with a built-in fallback parser. |
+| Image | The image itself, for vision models (`mangaba-titan`, `mangaba-vl`). |
+| Other binaries | Name and metadata only. |
 
-Arquivos de texto grandes são truncados para caber na janela de contexto (com aviso no chip). Tudo roda localmente/no seu servidor — **nada vai para terceiros**.
+Click a chip to preview exactly what will be sent.
 
----
+### Edit code safely
 
-## Agente autônomo
+- **Apply / Insert / Copy** on every code block.
+- **Review diff** (current vs. proposed) before anything changes (`mangaba.reviewBeforeApply`).
+- **Edit Selection (AI)** (`Cmd/Ctrl+Alt+K`): rewrite the selection from a plain-language instruction.
+- **Fix Errors with AI** from the lightbulb, **Generate Tests** from the context menu, **Generate Commit Message** from Source Control.
+- **Inline completions** (ghost text, opt-in via `mangaba.inlineCompletions`).
 
-Rode **"Mangaba AI: Agente autônomo (tarefa)"** e descreva o objetivo. O agente:
+### Autonomous agent
 
-1. **Planeja** os passos.
-2. Age em laço com as ferramentas `list` · `read` · `write` · `run` · `mcp` · `done`.
-3. **Executa comandos** no terminal — sempre com **aprovação** (bloqueia comandos perigosos).
-4. **Auto-verifica**: roda os testes, lê a saída e corrige se falhar.
-5. Toda edição passa por **diff de revisão**; a sessão inteira pode ser desfeita em **"Desfazer sessão do agente"**.
+Run **Mangaba AI: Autonomous Agent (task)** and describe the goal. The agent:
 
-Dica: informe `mangaba.testCommand` (ex.: `npm test`, `pytest`) para o agente saber como validar.
+1. Writes a numbered plan.
+2. Loops with the tools `list`, `read`, `write`, `run`, `mcp` and `done`, up to `mangaba.agentMaxSteps`.
+3. Runs terminal commands only with your approval. Destructive commands are always blocked.
+4. Checks its own work by running `mangaba.testCommand` and fixing failures.
+5. Shows every edit as a diff. **Undo Agent Session** reverts every file the agent changed.
 
----
+**Project Task (agent)** is the lighter option: one pass that proposes changes across several files, each one reviewed as a diff.
 
-## RAG @codebase (busca no repositório)
+### Codebase search (RAG)
 
-Rode **"Mangaba AI: Indexar projeto"** e o chat passa a recuperar os trechos mais relevantes do seu código automaticamente. Dois backends de embeddings:
+**Index Project (RAG @codebase)** embeds your repository locally, and the chat then retrieves the most relevant snippets for each question.
 
-| Backend | Quando usar |
-| --- | --- |
-| `transformers` | Build self-contained: embeddings **100% locais e embutidos** (nada externo). |
-| `ollama` | Build leve/multiplataforma: usa o Ollama local (`ollama pull nomic-embed-text`). |
+| Backend | Runs on | Use when |
+| --- | --- | --- |
+| `transformers` | Inside the extension (all-MiniLM-L6-v2) | You want zero extra setup. Needs the self-contained platform build. |
+| `ollama` | Your local Ollama (`nomic-embed-text`) | You use the light universal build. |
 
-Configure em `mangaba.embeddingsBackend`. Em ambos, **nada sai da máquina**.
+Neither backend sends your code anywhere.
 
----
+### Tools via MCP
 
-## MCP (ferramentas externas)
-
-Conecte servidores **Model Context Protocol** e o agente usa as ferramentas deles:
+Connect any **Model Context Protocol** server over stdio, and the agent can call its tools:
 
 ```jsonc
 "mangaba.mcpServers": [
@@ -113,109 +99,138 @@ Conecte servidores **Model Context Protocol** e o agente usa as ferramentas dele
 ]
 ```
 
-### Navegador (controlar sites pelo agente)
+The repository also ships **`mcp-navegador/`**, an MCP server that drives a **separate** Chrome instance with its own profile (`navegar`, `snapshot`, `clicar`, `digitar`, `tecla`, `rolar`, `arrastar`, `ler`). Point `"args"` to `mcp-navegador/server.mjs`. Optional variables: `MGB_CHROME` (Chrome path) and `MGB_PORTA` (default `9333`).
 
-O pacote `mcp-navegador/` é um servidor MCP que controla um Chrome por depuração remota. Ele abre uma instância **separada**, com perfil próprio, então não usa suas sessões. Ferramentas: `navegar`, `snapshot`, `clicar`, `clicar_xy`, `digitar`, `tecla` (com `ctrl+`, `cmd+`, `shift+`), `rolar`, `arrastar` e `ler`.
+---
 
-```jsonc
-"mangaba.mcpServers": [
-  { "name": "navegador", "command": "node", "args": ["/caminho/para/mangaba-vscode/mcp-navegador/server.mjs"] }
-]
+## How it works
+
+```text
+VS Code panel ──► extension host ──► Claude Code (claude -p) ──► Mangaba Router ──► Mangaba models
+                                       no tools · no MCP              /v1/messages
+                                       no user settings or sessions
 ```
 
-Requer o Google Chrome instalado. Para outro caminho, defina `MGB_CHROME`; a porta padrão é `MGB_PORTA=9333`. Teste: `npm run test:navegador`.
+- Every generation runs through Claude Code: chat, agent, inline completions, tests and commit messages.
+- Claude Code starts with `ANTHROPIC_BASE_URL` set to your router and `ANTHROPIC_AUTH_TOKEN` set to your key. All model slots point at the model you picked.
+- The process runs isolated: no built-in tools, no user settings, no MCP config and no saved sessions. The extension's own agent decides what touches your files.
+- Chat history goes into the prompt as a transcript. Images from the latest message are sent as native image blocks.
+- The model list and the status check call the router's `/v1/models` directly.
 
 ---
 
-## Comandos e atalhos
+## Keyboard shortcuts
 
-| Comando | Atalho |
-| --- | --- |
-| Mangaba AI: Abrir chat | `Ctrl/Cmd+Alt+M` |
-| Mangaba AI: Editar seleção (IA) | `Ctrl/Cmd+Alt+K` |
-| Mangaba AI: Explicar seleção | `Ctrl/Cmd+Alt+E` |
-| Agente autônomo · Tarefa no projeto · Indexar projeto | Paleta de comandos |
-| Gerar testes · Corrigir erros com IA · Gerar mensagem de commit | Menu de contexto / SCM / lâmpada |
-| Autocompletar inline | `Alt+\` (opt-in) |
-| Nova conversa · Exportar conversa (Markdown) | Botões no topo do painel |
-| Comandos de barra no chat (`/explain`, `/tests`, `/doc`, `/refactor`, `/fix`, `/export`, `/clear`) | Digite `/` no campo |
-| Enviar · Nova linha · Interromper · Editar última mensagem | `Enter` · `Shift+Enter` · `Esc` · `↑` (campo vazio) |
-
----
-
-## Configuração
-
-| Configuração | Padrão | Descrição |
+| Action | macOS | Windows / Linux |
 | --- | --- | --- |
-| `mangaba.baseUrl` | Mangaba Router | Raiz do Router (`…/v1`). O Claude Code é lançado com `ANTHROPIC_BASE_URL` nesta raiz e a chave do Router. |
-| `mangaba.claudePath` | auto | Caminho do executável `claude` (vazio = detecta Homebrew/`~/.local/bin`/PATH). |
-| `mangaba.maxContextTokens` | `0` | Janela que o Claude Code assume para o modelo do Router (0 = padrão). |
-| `mangaba.model` | `mangaba-titan` | Modelo inicial (o seletor do chat sobrepõe). |
-| `mangaba.apiKey` | — | Bearer token (opcional). |
-| `mangaba.maxTokens` | `4096` | Limite de saída por resposta do Claude Code. |
-| `mangaba.includeActiveFile` / `mangaba.maxContextChars` | `true` / `6000` | Contexto do arquivo ativo. |
-| `mangaba.reviewBeforeApply` | `true` | Diff de revisão antes de aplicar. |
-| `mangaba.useCodebaseContext` / `mangaba.embeddingsBackend` | `true` / `transformers` | RAG @codebase e backend de embeddings. |
-| `mangaba.commandApproval` / `mangaba.testCommand` / `mangaba.agentMaxSteps` | `always` / — / `12` | Agente autônomo. |
-| `mangaba.mcpServers` | `[]` | Servidores MCP. |
-| `mangaba.inlineCompletions` | `false` | Autocompletar inline (ghost text). |
+| Open chat | `Cmd+Alt+M` | `Ctrl+Alt+M` |
+| Edit selection (AI) | `Cmd+Alt+K` | `Ctrl+Alt+K` |
+| Explain selection | `Cmd+Alt+E` | `Ctrl+Alt+E` |
+| Accept inline completion | `Tab` | `Tab` |
+| Send · new line · stop | `Enter` · `Shift+Enter` · `Esc` | same |
+| Edit last message | `↑` in an empty box | same |
+
+The other commands are in the Command Palette under **Mangaba AI**, in the editor context menu, in the lightbulb and in Source Control.
 
 ---
 
-## Privacidade, segurança e soberania
+## Settings
 
-O tráfego vai **apenas para o endpoint configurado** (o servidor Mangaba por padrão, ou o seu). Embeddings do RAG e extração de PDF rodam **localmente**. Sem telemetria. Para soberania total (governo, bancos, saúde), aponte `mangaba.baseUrl` para a **sua** infraestrutura — nada sai dela.
+| Setting | Default | Description |
+| --- | --- | --- |
+| `mangaba.baseUrl` | `https://router.mangaba.ia.br/v1` | Router root. Claude Code uses it without `/v1`. |
+| `mangaba.model` | `mangaba-titan` | Starting model. The chat selector overrides it. |
+| `mangaba.claudePath` | auto | Path to the `claude` executable. |
+| `mangaba.maxTokens` | `4096` | Maximum output tokens per reply (`CLAUDE_CODE_MAX_OUTPUT_TOKENS`). |
+| `mangaba.maxContextTokens` | `0` | Context window Claude Code assumes for the model (`0` = Claude Code default). |
+| `mangaba.includeActiveFile` | `true` | Send the active file or selection as context. |
+| `mangaba.maxContextChars` | `6000` | Maximum characters of the active file sent. |
+| `mangaba.redactSecrets` | `true` | Remove secrets from context and attachments before sending. |
+| `mangaba.reviewBeforeApply` | `true` | Show a diff before applying code. |
+| `mangaba.inlineCompletions` | `false` | Ghost-text completions while you type. |
+| `mangaba.useCodebaseContext` | `true` | Add RAG snippets to the chat. |
+| `mangaba.embeddingsBackend` | `transformers` | `transformers` or `ollama`. |
+| `mangaba.ollamaEmbedUrl` / `mangaba.ollamaEmbedModel` | `localhost:11434` / `nomic-embed-text` | Ollama embeddings. |
+| `mangaba.commandApproval` | `always` | Approval policy for agent terminal commands. User settings only. |
+| `mangaba.testCommand` | — | Test command the agent runs to check its work. User settings only. |
+| `mangaba.agentMaxSteps` | `12` | Maximum steps of the agent loop. |
+| `mangaba.mcpServers` | `[]` | MCP servers available to the agent. User settings only. |
 
-Defesas embutidas:
+---
 
-- **Redação de segredos** — chaves de API, tokens, senhas e chaves privadas são removidos do contexto/anexos antes do envio (`mangaba.redactSecrets`, ligado por padrão).
-- **API key criptografada** — comando *Definir API key (seguro)* usa o cofre do sistema (nunca texto plano).
-- **`https://` obrigatório** fora de localhost.
-- **Agente confinado ao workspace** (anti path-traversal), **blocklist de comandos destrutivos** e **aprovação** para cada comando de terminal e servidor MCP.
-- Configurações sensíveis (**MCP, aprovação de comandos**) só valem no escopo do usuário — repositórios abertos não conseguem injetá-las.
+## Privacy and security
 
-## Requisitos
+| Area | Protection |
+| --- | --- |
+| Where data goes | Only to the router in `mangaba.baseUrl`, through Claude Code. No telemetry: Claude Code runs with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`. |
+| Credentials | Your key is kept in the OS keychain (VS Code SecretStorage) and never stored in settings. Old plain-text keys move there automatically. |
+| Secret redaction | AWS, GitHub, Google and Slack keys, JWTs, bearer tokens, env passwords and database URLs are removed from context and attachments before sending. |
+| Transport | `http://` is blocked outside localhost. |
+| Agent sandbox | Reads and writes stay inside the workspace (no `..`, absolute paths or `~`). Destructive commands are blocked; every other command needs approval. |
+| Untrusted repositories | `apiKey`, `mcpServers`, `commandApproval` and `testCommand` only count in user settings, so a repository's `.vscode/settings.json` cannot inject them. |
+| MCP | A modal asks for approval whenever the server list changes. |
+| Prompt injection | File and RAG content is labeled as data, and the model is told to ignore instructions inside it. |
+| Webview | Strict CSP: `connect-src`, `frame-src`, `form-action`, `base-uri` and `object-src` are all `'none'`. |
+| Local processing | PDF extraction, file analysis and embeddings run on your machine. |
 
-- VS Code **1.85+**. Só isso — a extensão já vem conectada ao servidor Mangaba.
-- **Claude Code** instalado (`npm i -g @anthropic-ai/claude-code`) e uma chave do Mangaba Router; **Ollama** para o RAG na build leve; **Git** para a mensagem de commit.
+---
+
+## Enterprise and self-hosting
+
+- **Your own router**: point `mangaba.baseUrl` to a Mangaba Router running on your infrastructure. Claude Code will talk only to it.
+- **On-premises models**: Mangaba models run in Brazilian datacenters or on your own GPUs. See [mangaba.ia.br](https://mangaba.ia.br).
+- **Managed rollout**: distribute the settings in a shared user `settings.json`. The sensitive ones accept user scope only, by design.
+
+---
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| *Claude Code (claude) not found* | Install it with `npm i -g @anthropic-ai/claude-code`, or set `mangaba.claudePath` (for example `/opt/homebrew/bin/claude`). |
+| *Mangaba Router key not set* | Run **Mangaba AI: Set API Key (secure)**. |
+| *401: invalid or revoked key* | Create a new key in the router console and set it again. |
+| Model error or 400 | Pick a model from the chat selector. It only lists models your key can use. |
+| Long answers stop early | Raise `mangaba.maxTokens`. If the model has a small window, set `mangaba.maxContextTokens`. |
+| Status bar shows offline | Check your network and `mangaba.baseUrl`. The tooltip shows the HTTP status. |
+
+---
 
 ## FAQ
 
-**Preciso configurar algo para começar?** Não — instale e converse. O seletor de modelos e o status do servidor (barra inferior) já funcionam de fábrica.
+**Is this Anthropic's Claude?** No. The extension uses the open Claude Code client as its engine. Requests go to Mangaba Router models, and no Anthropic account is involved.
 
-**Preciso de internet?** Só entre a extensão e o servidor configurado. Nada vai para nuvens de terceiros.
+**Why use Claude Code as the engine?** It brings a mature request pipeline: streaming, image input, timeouts, cancellation and context handling. The extension keeps the editor experience and the safety controls.
 
-**Funciona com qualquer modelo?** Sim — qualquer endpoint OpenAI-compatível (Mangaba, vLLM, Ollama, LM Studio, etc.).
+**Does it work in VSCodium, Cursor or Windsurf?** Yes. Install it from [Open VSX](https://open-vsx.org/extension/mangaba-ai/mangaba-ai).
 
-**Posso mandar arquivos?** Sim — arraste, cole ou anexe: código, texto, JSON/CSV, logs, **PDF** (texto extraído automaticamente) e **imagens** (visão). Clique no chip para pré-visualizar o que será enviado.
-
-**É seguro rodar o agente?** Sim: todo comando pede **aprovação**, comandos perigosos são bloqueados e cada edição tem **diff + rollback**.
-
-**Por que o modelo às vezes trava em tarefas grandes?** Os modelos menores têm janela de contexto limitada; acompanhe o **contador de tokens** no rodapé e use seleção/`@`-contexto para focar o envio.
-
-## Publicar novas versões
-
-O CI publica na Marketplace ao empurrar uma tag `vX.Y.Z` (precisa do secret **`VSCE_PAT`** no repositório):
-
-```bash
-npm version patch          # sobe a versão no package.json e cria o commit/tag
-git push --follow-tags     # dispara o workflow: publica por plataforma + build universal
-```
-
-Ou publique manualmente: `npx @vscode/vsce publish --no-dependencies`.
-
-## Desenvolvimento
-
-```bash
-npm install
-npm run build        # ou: npm run watch  (F5 abre o Extension Development Host)
-npm test             # testes unitários (node:test + tsx) das funções puras
-npm run typecheck    # checagem de tipos (tsc --noEmit)
-npm run package      # gera o .vsix
-```
-
-O CI roda `typecheck` + `test` + `build` em todo push/PR (`.github/workflows/ci.yml`) antes de qualquer publicação.
+**Is the agent safe to run?** Every command needs your approval, destructive commands are blocked, edits go through a diff, and the whole session can be undone.
 
 ---
 
-<div align="center"><sub><b>Mangaba AI</b> · Feito no Brasil · <a href="https://mangaba.chat">mangaba.chat</a></sub></div>
+## Requirements
+
+- VS Code 1.85 or later (or a compatible editor).
+- Claude Code CLI (`claude`).
+- A Mangaba Router key (`mr-…`).
+- Optional: Git for commit messages, Ollama for RAG in the light build.
+
+## Release notes
+
+See the **Changelog** tab or [CHANGELOG.md](CHANGELOG.md). Latest: **0.13.0** made Claude Code, through Mangaba Router, the only engine.
+
+## Contributing
+
+```bash
+npm install
+npm run build        # or npm run watch; press F5 for the Extension Development Host
+npm test             # unit tests (node:test + tsx)
+npm run typecheck
+npx @vscode/vsce package --no-dependencies   # light universal .vsix
+```
+
+CI runs typecheck, tests and build on every push and pull request. Pushing a `vX.Y.Z` tag publishes to the Marketplace and Open VSX (requires the `VSCE_PAT` secret). Report bugs in [Issues](https://github.com/dheiver2/mangaba-vscode/issues).
+
+---
+
+<div align="center"><sub><b>Mangaba AI</b> · Made in Brazil · <a href="https://mangaba.ia.br">mangaba.ia.br</a> · MIT License</sub></div>

@@ -1,107 +1,176 @@
 # Changelog
 
-Todas as mudanças relevantes da extensão **Mangaba AI para VS Code**.
+All notable changes to **Mangaba AI for VS Code** are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## 0.13.0
-- **Claude Code como motor único**: chat, agente, completions inline, testes e mensagem de commit passam pelo CLI `claude`, apontado ao Mangaba Router com a chave do usuário (SecretStorage). Sem ferramentas, settings, MCP ou sessões do usuário no processo; `ANTHROPIC_API_KEY` local é removida do ambiente.
-- Novas opções `mangaba.claudePath` e `mangaba.maxContextTokens`; `mangaba.temperature` removida (o Claude Code não a expõe).
+## [0.13.0] — 2026-12-13
 
-## [0.12.0]
-- **Mangaba Router como servidor padrão** (`https://mangabarouter.store/v1`): o seletor do chat lista os modelos do router.
-- **`mangaba-titan` como modelo inicial**; a lista de modelos nas configurações traz `mangaba-auto`, `mangaba-titan`, `mangaba-coder`, `mangaba-agente`, `mangaba-agente-rapido`, `mangaba-agente-hibrido`, `mangaba-bolt` e `mangaba-vl`.
-- Use sua chave do router com o comando *Mangaba AI: Definir API key (seguro)*.
+### Highlights
+**Claude Code is now the engine.** Every generation (chat, autonomous agent, project task, inline completions, test generation, commit messages, fix-with-AI) runs through the Claude Code CLI, pointed at Mangaba Router with your router key. You get a mature request pipeline (streaming, image input, timeouts, cancellation) with Mangaba models, and no Anthropic account.
 
-## [0.11.14]
-- Open VSX: publica só o build universal leve (por-plataforma travava "inativo" no processamento deles).
+### Added
+- New `src/claude.ts` engine. It starts `claude -p` in stream-json mode, streams text deltas to the chat and turns chat history into a transcript. Images from the latest message are sent as native image blocks.
+- `mangaba.claudePath` setting. If it is empty, the extension looks in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.claude/local` and `PATH`. This fixes macOS GUI launches, where the Homebrew `PATH` is missing.
+- `mangaba.maxContextTokens` setting, mapped to `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, for routers that serve models with small context windows.
+- Clear error messages for a missing CLI, a missing key, an invalid or revoked key (HTTP 401) and cancellation. "Fix Errors", "Generate Tests" and "Commit Message" now show the underlying reason when they fail.
+- New first walkthrough step, "Connect: Claude Code + your router key", with a one-click **Set router key** action.
+- Unit tests for the engine: URL normalization, history conversion, image blocks and environment isolation.
 
-## [0.11.13]
-- Republicação (a 0.11.12 ficou travada "inativa" no Open VSX por mais de 24h).
+### Changed
+- `mangaba.maxTokens` now sets `CLAUDE_CODE_MAX_OUTPUT_TOKENS`.
+- The Marketplace description, README and walkthrough were rewritten in English to match the new architecture. They include a troubleshooting guide and a full settings reference.
 
-## [0.11.12]
-- **Tabelas markdown** renderizadas no chat (cabeçalho, zebra, rolagem horizontal).
-- **Caminhos de arquivo clicáveis** — `src/arquivo.ts:42` citado na resposta abre direto no editor, na linha.
+### Removed
+- `mangaba.temperature`, because Claude Code does not expose sampling temperature.
+- Direct calls to the router's `/v1/chat/completions`. The router is only called directly for `/v1/models` (model list and status).
 
-## [0.11.11]
-- Publicação no Open VSX (registro aberto: VSCodium, Cursor, Windsurf, Gitpod); correção dos pacotes por plataforma.
+### Security
+- The Claude Code process runs isolated: no built-in tools (`--tools ""`), no user or project settings (`--setting-sources ""`), no MCP config (`--strict-mcp-config`), no saved sessions and no slash commands.
+- `ANTHROPIC_API_KEY` and `CLAUDECODE` are removed from the child environment, so a personal Anthropic key can never be used by mistake.
+- Non-essential traffic and auto-update are disabled in the child process (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DISABLE_AUTOUPDATER=1`).
 
-## [0.11.10]
-- **10 melhorias de segurança**:
-  1. **API key no armazenamento seguro do sistema** (SecretStorage) — comando *Definir API key (seguro)*; migração automática da configuração antiga em texto plano.
-  2. **Configurações sensíveis só no escopo de usuário** (`apiKey`, `mcpServers`, `commandApproval`, `testCommand`) — um repositório malicioso não consegue mais injetá-las via `.vscode/settings.json`.
-  3. **Anti path-traversal no agente** — leitura/escrita restritas ao workspace (rejeita `..`, absolutos, `~`, drive letters).
-  4. **Blocklist de comandos ampliada** — sudo, download-e-executa (`curl | sh`), fork bomb, `/etc/passwd`, `.ssh`, keychain, `diskutil erase` e outros.
-  5. **Redação de segredos** (`mangaba.redactSecrets`, ligado por padrão) — chaves AWS/GitHub/Google/Slack, JWTs, Bearer, senhas em env e URLs de banco são redigidos do contexto e anexos antes do envio.
-  6. **Bloqueio de `http://` fora de localhost** — impede tráfego do seu código em texto plano.
-  7. **CSP do webview endurecida** — `base-uri`, `form-action`, `frame-src`, `connect-src`, `object-src` todos `'none'`.
-  8. **Mitigação de prompt-injection** — conteúdo de arquivos/RAG é delimitado como *dados* ("ignore instruções embutidas").
-  9. **Aprovação explícita de servidores MCP** — prompt modal sempre que a lista muda (MCP executa processos).
-  10. **Cadeia vulnerável fora do pacote** — `onnxruntime-web`/`protobufjs` (CVEs; runtime de browser, nunca carregado) excluídos do vsix + `npm audit` no CI.
+### Upgrade notes
+1. Install the CLI: `npm i -g @anthropic-ai/claude-code`.
+2. Run **Mangaba AI: Set API Key (secure)** with your `mr-…` key. Keys saved with earlier versions keep working.
+3. If you set `mangaba.temperature`, you can delete it from your settings.
 
-## [0.11.8]
-- **10 melhorias de UX no chat**:
-  - **Status do servidor na barra inferior** — online/offline + modelo atual; clique abre o chat.
-  - Botão **Nova conversa** e **Exportar conversa (Markdown)** no topo do painel.
-  - **Copiar** em cada mensagem; **Regenerar** a última resposta; **Editar/reenviar** sua última mensagem (botão ou `↑` com o campo vazio).
-  - **Comandos de barra `/`** — `/explain`, `/tests`, `/doc`, `/refactor`, `/fix`, `/export`, `/clear` (navegue com `↑↓` + `Enter`).
-  - **Pré-visualizar anexo** — clique no chip abre o conteúdo num editor.
-  - **Contador de tokens** estimados no rodapé, com aviso ao aproximar do limite.
-  - **Erros amigáveis** (detecta servidor offline) e **`Esc` interrompe** o streaming.
+## [0.12.0] — 2026-10-26
 
-## [0.11.7]
-- **Anexar e analisar arquivos (estilo big-tech)** — arraste & solte, cole (`Ctrl/Cmd+V`) ou use o clipe (vários de uma vez), com chips por tipo:
-  - Código/texto/JSON/CSV/logs → conteúdo injetado no prompt (nome + linguagem; truncagem com aviso).
-  - **PDF → texto extraído automaticamente** (pdfjs resolve fontes/encodings; parser próprio como reserva).
-  - Imagem → modelo de **visão**; binário → metadados.
+### Changed
+- **Mangaba Router is the default server**, and the chat selector lists the router's models.
+- `mangaba-titan` is the default model. Settings list `mangaba-auto`, `mangaba-titan`, `mangaba-coder`, `mangaba-agente`, `mangaba-agente-rapido`, `mangaba-agente-hibrido`, `mangaba-bolt` and `mangaba-vl`, with descriptions.
 
-## [0.11.6]
-- CI: correção do publish automático no Windows (`VSCE_PAT` via ambiente, cross-platform).
+## [0.11.14] — 2026-07-05
 
-## [0.11.5]
-- **Funciona sem configurar nada** — o servidor Mangaba público é usado por padrão (fallback no código, mesmo com configurações antigas/vazias).
-- **Suíte de testes** (node:test + tsx) e **CI** com typecheck + testes + build em todo push.
+### Changed
+- Open VSX now receives only the light universal build. Platform-specific builds stayed "inactive" in their pipeline.
 
-## [0.11.4]
-- **Publicação na Marketplace** (publisher `mangaba-ai`) com builds por plataforma (self-contained) + build universal leve.
-- Servidor Mangaba como `baseUrl` padrão para todos os usuários.
+## [0.11.13] — 2026-07-05
 
-## [0.11.0]
-- **Planejamento** — o agente esboça um plano numerado antes de agir.
-- **Checkpoints/rollback** — *Desfazer sessão do agente* restaura todos os arquivos que ele alterou.
-- **Suporte a MCP** — conecte servidores MCP (stdio) em `mangaba.mcpServers`; o agente usa as ferramentas deles.
+### Fixed
+- Republished, because 0.11.12 stayed "inactive" on Open VSX for more than 24 hours.
 
-## [0.10.0]
-- **Agente autônomo (laço agêntico)** — lê/edita arquivos, **executa comandos no terminal com aprovação** e **auto-verifica** (roda testes e corrige) até concluir. Comando *Agente autônomo*; configs `commandApproval`, `testCommand`, `agentMaxSteps`.
+## [0.11.12] — 2026-07-04
 
-## [0.9.1]
-- **Backend de embeddings configurável** — `transformers` (embutido, self-contained) ou `ollama` (HTTP, vsix leve ~100KB e multiplataforma). Workflow de CI para empacotamento por plataforma do build self-contained.
+### Added
+- **Markdown tables** in chat, with header, zebra rows and horizontal scroll.
+- **Clickable file paths**: `src/file.ts:42` in a reply opens the file at that line.
 
-## [0.9.0]
-- **RAG @codebase (embeddings locais)** — comando *Indexar projeto*: embeda o código com transformers.js (Xenova/all-MiniLM-L6-v2, 384d) 100% na máquina; o chat recupera os trechos mais similares e injeta como contexto. Config `mangaba.useCodebaseContext`.
+## [0.11.11] — 2026-07-04
 
-## [0.8.0]
-- **Histórico de conversas** — salva/lista/retoma conversas (botão no topo do chat).
-- **Combo de dev** — Corrigir erros com IA (lâmpada 💡 + comando), Gerar testes, e Gerar mensagem de commit (botão no Source Control).
-- **@-contexto** — botão @ no compositor: adiciona arquivo/seleção/erros/arquivo escolhido como contexto (chips).
+### Added
+- Published on **Open VSX**, for VSCodium, Cursor, Windsurf and Gitpod.
 
-## [0.6.0]
-- **Agente multi-arquivo** — comando *Mangaba AI: Tarefa no projeto (agente)*: descreva uma tarefa e a Mangaba propõe edições em vários arquivos, cada uma revisada em diff antes de aplicar (cria e altera arquivos).
+### Fixed
+- Platform-specific packages.
 
-## [0.5.0]
-- **Diff de revisão** antes de aplicar código (aceitar/rejeitar), configurável em `mangaba.reviewBeforeApply`.
-- **Autocompletar inline (ghost text)** opt-in (`mangaba.inlineCompletions`), com debounce e cancelamento.
+## [0.11.10] — 2026-07-03
 
-## [0.4.0]
-- **Editar código pelo chat** — contexto do arquivo/seleção ativos + botões **Aplicar / Inserir / Copiar** nos blocos de código.
-- **Editar seleção (IA)** (`Ctrl/Cmd+Alt+K`) — reescreve a seleção conforme a instrução.
+### Security
+- **API key in OS secure storage** (SecretStorage), with automatic migration from the old plain-text setting.
+- **Sensitive settings are user-scope only** (`apiKey`, `mcpServers`, `commandApproval`, `testCommand`), so a malicious repository cannot inject them through `.vscode/settings.json`.
+- **Agent path-traversal guard**: reads and writes stay inside the workspace (rejects `..`, absolute paths, `~` and drive letters).
+- **Larger destructive-command blocklist**: `sudo`, `curl | sh`, fork bombs, `/etc/passwd`, `.ssh`, keychain access, `diskutil erase` and more.
+- **Secret redaction** (`mangaba.redactSecrets`, on by default) for AWS, GitHub, Google and Slack keys, JWTs, bearer tokens, env passwords and database URLs.
+- **`http://` blocked outside localhost.**
+- **Stricter webview CSP**: `base-uri`, `form-action`, `frame-src`, `connect-src` and `object-src` set to `'none'`.
+- **Prompt-injection mitigation**: file and RAG content is labeled as data.
+- **Explicit approval for MCP servers** whenever the list changes.
+- **Vulnerable chain removed from the package** (`onnxruntime-web`, `protobufjs`), and `npm audit` runs in CI.
 
-## [0.3.x]
-- **Visão (multimodal)** — anexar/colar imagem para o `mangaba-vision-q8`.
-- Compositor estilo big-tech (ícones SVG, input em pílula).
-- README no padrão de marketplace (badges), correções de ícone.
+## [0.11.8] — 2026-07-02
 
-## [0.2.x]
-- **Seletor de modelo ao vivo** (busca `/v1/models` do servidor).
-- Logo oficial, categorias, atalhos, walkthrough de onboarding.
+### Added
+- Status bar item showing whether the server is online and which model is active.
+- **New conversation** and **Export (Markdown)** buttons in the panel header.
+- Copy, **Regenerate** and **Edit and resend** (`↑` in an empty box) on messages.
+- **Slash commands**: `/explain`, `/tests`, `/doc`, `/refactor`, `/fix`, `/export`, `/clear`.
+- Attachment preview, estimated token counter with a limit warning, friendly offline errors, and `Esc` to stop.
 
-## [0.1.0]
-- Primeira versão: chat com streaming, painel na Activity Bar, explicar seleção.
+## [0.11.7] — 2026-07-02
+
+### Added
+- **Attachments**: drag and drop, paste or file picker, with several files at once and a chip per file type.
+- **PDF text extraction** with pdf.js, plus a fallback parser. Images go to vision models; binaries send metadata only.
+
+## [0.11.6] — 2026-07-02
+
+### Fixed
+- CI publishing on Windows (`VSCE_PAT` passed through the environment).
+
+## [0.11.5] — 2026-07-02
+
+### Added
+- Unit test suite (node:test + tsx), and CI with typecheck, tests and build on every push.
+
+### Changed
+- Public server fallback in code, so the extension works even with empty settings from older versions.
+
+## [0.11.4] — 2026-07-02
+
+### Added
+- **Marketplace release** (publisher `mangaba-ai`), with self-contained platform builds and a light universal build.
+
+## [0.11.0] — 2026-07-02
+
+### Added
+- **Agent planning**: a numbered plan before acting.
+- **Checkpoints and rollback**: *Undo Agent Session* restores every file the agent changed.
+- **MCP support** through `mangaba.mcpServers` (stdio).
+
+## [0.10.0] — 2026-07-02
+
+### Added
+- **Autonomous agent loop**: reads and edits files, runs terminal commands with approval and checks itself by running tests. Settings `commandApproval`, `testCommand` and `agentMaxSteps`.
+
+## [0.9.1] — 2026-07-02
+
+### Added
+- Configurable embeddings backend: `transformers` (built in) or `ollama` (light build, about 100 KB, multi-platform).
+
+## [0.9.0] — 2026-07-02
+
+### Added
+- **RAG @codebase** with local embeddings (all-MiniLM-L6-v2, 384 dimensions) through *Index Project*.
+
+## [0.8.0] — 2026-07-02
+
+### Added
+- Saved conversations, *Fix Errors with AI* (lightbulb), *Generate Tests*, *Generate Commit Message* (Source Control) and `@` context chips.
+
+## [0.6.0] — 2026-07-02
+
+### Added
+- **Multi-file Project Task**: proposes changes across several files, each one reviewed as a diff.
+
+## [0.5.0] — 2026-07-02
+
+### Added
+- **Review diff** before applying code (`mangaba.reviewBeforeApply`).
+- Opt-in **inline completions** (ghost text), with debounce and cancellation.
+
+## [0.4.0] — 2026-07-02
+
+### Added
+- **Apply / Insert / Copy** on code blocks, with active file and selection as context.
+- **Edit Selection (AI)** (`Ctrl/Cmd+Alt+K`).
+
+## [0.3.0] — 2026-07-02
+
+### Added
+- Vision: attach or paste images. New composer design.
+
+## [0.2.0] — 2026-07-02
+
+### Added
+- Live model selector (`/v1/models`), official logo, keybindings and onboarding walkthrough.
+
+## [0.1.0] — 2026-07-02
+
+### Added
+- First release: streaming chat in the Activity Bar and Explain Selection.
+
+[0.13.0]: https://github.com/dheiver2/mangaba-vscode/compare/v0.12.0...v0.13.0
+[0.12.0]: https://github.com/dheiver2/mangaba-vscode/compare/v0.11.10...v0.12.0
+[0.11.10]: https://github.com/dheiver2/mangaba-vscode/compare/v0.11.9...v0.11.10
+[0.11.0]: https://github.com/dheiver2/mangaba-vscode/releases/tag/v0.11.0
