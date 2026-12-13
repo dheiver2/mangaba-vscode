@@ -5,6 +5,7 @@ import { McpManager } from './mcp'
 import { runClaude } from './claude'
 import * as zlib from 'zlib'
 import * as path from 'path'
+import * as fs from 'fs'
 import { stripFences, langFromExt, pdfStreamToText, redactSecrets, isInsecureUrl } from './pure'
 
 // Anexo analisado: imagem (visão), texto (código/PDF/dados) ou binário (só metadados).
@@ -694,7 +695,9 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
     const nonce = getNonce()
     const scriptUri = wv.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'main.js'))
     const styleUri  = wv.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'main.css'))
-    const logoUri   = wv.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'logo.svg'))
+    // Logo inline (sem fundo): o texto herda a cor do tema via .logo-txt.
+    let logoSvg = ''
+    try { logoSvg = fs.readFileSync(path.join(this.ctx.extensionUri.fsPath, 'media', 'logo-chat.svg'), 'utf8') } catch { /* sem logo */ }
     const hljsUri   = wv.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'highlight.min.js'))
     const csp = [
       `default-src 'none'`,
@@ -713,7 +716,8 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link href="${styleUri}" rel="stylesheet" />
 </head>
-<body data-logo="${logoUri}">
+<body>
+  <template id="logo-tpl">${logoSvg}</template>
   <header class="topbar">
     <span class="brand">Mangaba</span>
     <select id="model" class="model-select" title="Choose model"><option>loading…</option></select>
@@ -729,7 +733,7 @@ class MangabaViewProvider implements vscode.WebviewViewProvider {
   </header>
   <div id="messages" class="messages">
     <div class="empty">
-      <img class="logo-img" src="${logoUri}" alt="Mangaba AI" />
+      ${logoSvg}
       <p class="hint">Sovereign Brazilian AI, inside your editor.</p>
     </div>
   </div>
