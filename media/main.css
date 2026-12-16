@@ -1,4 +1,12 @@
-:root { --mangaba: #F97518; --mangaba-dim: #E94A12; }
+/* Marca: Grafite (escuro, padrão) e Folha (claro). Superfícies/texto seguem o tema do VS Code. */
+:root {
+  --mangaba: #F97518; --mangaba-dim: #C25B11;
+  --mangaba-on: #1E0D01; --mangaba-on-dim: #fff; --mangaba-link: #FDBA8C;
+}
+body.vscode-light, body.vscode-high-contrast-light {
+  --mangaba: #1F6B45; --mangaba-dim: #17523A;
+  --mangaba-on: #fff; --mangaba-on-dim: #fff; --mangaba-link: #1F6B45;
+}
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -146,7 +154,7 @@ body {
   background: transparent; color: var(--vscode-descriptionForeground); cursor: pointer;
   font-size: 13px; line-height: 1; display: flex; align-items: center; justify-content: center;
 }
-.att-x:hover { background: var(--mangaba-dim); color: #fff; }
+.att-x:hover { background: var(--mangaba-dim); color: var(--mangaba-on-dim); }
 
 /* anexo (não-imagem) renderizado dentro da mensagem enviada */
 .file-tag {
@@ -219,10 +227,10 @@ body {
   flex-shrink: 0; width: 30px; height: 30px; padding: 0;
   display: flex; align-items: center; justify-content: center;
   border: none; border-radius: 9px; cursor: pointer;
-  background: var(--mangaba); color: #fff;
+  background: var(--mangaba); color: var(--mangaba-on);
   transition: background .15s ease, transform .1s ease;
 }
-.send-btn:hover { background: var(--mangaba-dim); }
+.send-btn:hover { background: var(--mangaba-dim); color: var(--mangaba-on-dim); }
 .send-btn:active { transform: scale(0.92); }
 .send-btn svg { width: 16px; height: 16px; }
 
@@ -240,7 +248,7 @@ body {
 .bubble li { margin: 2px 0; }
 .bubble blockquote { margin: 6px 0; padding: 2px 10px; border-left: 3px solid var(--mangaba); opacity: .85; }
 .bubble hr { border: none; border-top: 1px solid var(--vscode-panel-border, rgba(128,128,128,.3)); margin: 10px 0; }
-.bubble a { color: var(--mangaba); text-decoration: none; }
+.bubble a { color: var(--mangaba-link); text-decoration: none; }
 .bubble a:hover { text-decoration: underline; }
 
 /* ── highlight.js — tema escuro (One Dark) ─────────────────────── */
