@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="pt-BR" data-theme="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Mangaba AI — Claude Code on Mangaba Router, inside VS Code</title>
-<meta name="description" content="AI pair programmer for VS Code powered by Claude Code on Mangaba Router: Agent mode that builds complete projects in your workspace, chat, inline edits, PDF/image analysis, local RAG and MCP.">
-<meta property="og:title" content="Mangaba AI for VS Code">
-<meta property="og:description" content="Claude Code on Mangaba Router, inside VS Code. Agent mode builds complete projects in your workspace.">
+<title>Mangaba AI — Claude Code no Mangaba Router, dentro do VS Code</title>
+<meta name="description" content="Programador par com IA para o VS Code, movido por Claude Code no Mangaba Router: modo Agente que cria projetos completos no seu workspace, chat, edições no código, análise de PDF e imagem, RAG local e MCP.">
+<meta property="og:title" content="Mangaba AI para VS Code">
+<meta property="og:description" content="Claude Code no Mangaba Router, dentro do VS Code. O modo Agente cria projetos completos no seu workspace.">
 <meta property="og:image" content="https://dheiver2.github.io/mangaba-vscode/assets/demo.gif">
 <script>
   (function () {
@@ -190,36 +190,36 @@
 <body>
 
 <header class="hero">
-  <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle light/dark theme" title="Toggle theme">
+  <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Alternar tema claro/escuro" title="Alternar tema">
     <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
     <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
   </button>
   <div class="wrap">
     <img class="logo" src="assets/logo.svg" alt="Mangaba AI">
     <h1>Mangaba AI</h1>
-    <p class="tagline">Claude Code on Mangaba Router, inside VS Code</p>
+    <p class="tagline">Claude Code no Mangaba Router, dentro do VS Code</p>
     <p class="desc">
-      Describe an app and <strong>Agent mode</strong> writes the whole project into your workspace.
-      Chat, inline edits, PDF/image analysis, local RAG and MCP — served by Mangaba models hosted in Brazil. v0.13.0
+      Descreva um app e o <strong>modo Agente</strong> escreve o projeto inteiro no seu workspace.
+      Chat, edições no código, análise de PDF e imagem, RAG local e MCP, com modelos Mangaba hospedados no Brasil. v0.13.0
     </p>
     <div class="cta-row">
       <a class="btn btn-primary" href="https://open-vsx.org/extension/mangaba-ai/mangaba-ai">
-        Install via Open VSX
+        Instalar pelo Open VSX
       </a>
       <a class="btn btn-outline" href="https://github.com/dheiver2/mangaba-vscode/releases/tag/vsix-0.13.0">
-        Download .vsix (0.13.0)
+        Baixar .vsix (0.13.0)
       </a>
       <a class="btn btn-outline" href="https://github.com/dheiver2/mangaba-vscode">
-        Source code
+        Código-fonte
       </a>
     </div>
-    <img src="assets/demo.gif" alt="Mangaba AI chat replying with a markdown table and a code block" style="max-width:380px;width:100%;margin-top:40px;border-radius:14px;box-shadow:0 20px 50px var(--shadow);">
+    <img src="assets/demo.gif" alt="Chat do Mangaba AI respondendo com uma tabela em markdown e um bloco de código" style="max-width:380px;width:100%;margin-top:40px;border-radius:14px;box-shadow:0 20px 50px var(--shadow);">
   </div>
 </header>
 
 <section class="video-sec" id="video">
   <div class="wrap">
-    <h2>See it in 32 seconds</h2>
+    <h2>Veja em 32 segundos</h2>
     <video class="video-frame" controls preload="none" playsinline poster="assets/mangaba-vscode-commercial-capa.jpg?v=claro" src="assets/mangaba-vscode-commercial.mp4?v=claro"></video>
   </div>
 </section>
@@ -229,33 +229,33 @@
     <div class="grid">
       <div class="card">
         <span class="icon">⚡</span>
-        <h3>Agent mode</h3>
-        <p>Builds complete projects in your open folder: creates and edits every file, shows each action live, and one command undoes the whole run.</p>
+        <h3>Modo Agente</h3>
+        <p>Cria projetos completos na pasta aberta: cria e edita cada arquivo, mostra cada ação ao vivo e um único comando desfaz a execução inteira.</p>
       </div>
       <div class="card">
         <span class="icon">🧠</span>
-        <h3>Claude Code engine</h3>
-        <p>Every reply runs through the Claude Code CLI, pointed at Mangaba Router with your <code>mr-…</code> key. No Anthropic account needed.</p>
+        <h3>Motor Claude Code</h3>
+        <p>Toda resposta passa pelo Claude Code CLI, apontado para o Mangaba Router com a sua chave <code>mr-…</code>. Não precisa de conta na Anthropic.</p>
       </div>
       <div class="card">
         <span class="icon">🎛️</span>
-        <h3>5 main models</h3>
-        <p>Titan (default, vision), Coder, Raciocínio, Flash and Auto, picked from the chat header.</p>
+        <h3>5 modelos principais</h3>
+        <p>Titan (padrão, com visão), Coder, Raciocínio, Flash e Auto, escolhidos no topo do chat.</p>
       </div>
       <div class="card">
         <span class="icon">✏️</span>
-        <h3>Safe code edits</h3>
-        <p>Apply/Insert on code blocks with a review diff, Edit Selection, Fix Errors, Generate Tests and commit messages.</p>
+        <h3>Edição de código com segurança</h3>
+        <p>Aplicar/Inserir em blocos de código com diff para revisão, Editar Seleção, Corrigir Erros, Gerar Testes e mensagens de commit.</p>
       </div>
       <div class="card">
         <span class="icon">📎</span>
-        <h3>Attachments + RAG</h3>
-        <p>Drop code, PDF or images; index your repo with local embeddings so answers use your own code.</p>
+        <h3>Anexos e RAG</h3>
+        <p>Solte código, PDF ou imagens; indexe o repositório com embeddings locais para as respostas usarem o seu próprio código.</p>
       </div>
       <div class="card">
         <span class="icon">🔒</span>
-        <h3>Secure by design</h3>
-        <p>Key in the OS keychain, secret redaction, workspace-only file access, command deny list, MCP approval and strict CSP.</p>
+        <h3>Seguro desde o projeto</h3>
+        <p>Chave no chaveiro do sistema, ocultação de segredos, acesso a arquivos só no workspace, lista de comandos bloqueados, aprovação de MCP e CSP restrita.</p>
       </div>
     </div>
   </div>
@@ -263,20 +263,20 @@
 
 <div class="wrap">
   <div class="install">
-    <h2>Get started in 2 minutes</h2>
-    <p><strong>1. Install the extension.</strong> VSCodium, Cursor, Windsurf: search for "Mangaba AI" (Open VSX). VS Code: download the .vsix above and run:</p>
+    <h2>Comece em 2 minutos</h2>
+    <p><strong>1. Instale a extensão.</strong> VSCodium, Cursor, Windsurf: busque "Mangaba AI" (Open VSX). VS Code: baixe o .vsix acima e execute:</p>
     <code>code --install-extension mangaba-ai-0.13.0.vsix</code>
-    <p><strong>2. Install Claude Code</strong>, the engine behind the chat:</p>
+    <p><strong>2. Instale o Claude Code</strong>, o motor por trás do chat:</p>
     <code>npm i -g @anthropic-ai/claude-code</code>
-    <p><strong>3. Add your router key.</strong> Click the <strong>⚙ gear</strong> in the chat, choose <em>Router key</em> and paste your <code>mr-…</code> key from <a href="https://mangabarouter.store">mangabarouter.store</a>.</p>
-    <p><strong>4. Build something.</strong> Open a folder, turn on <strong>⚡ Agent</strong> and describe your app.</p>
-    <p style="margin-top:18px"><a href="https://github.com/dheiver2/mangaba-vscode#readme">Full documentation</a> · <a href="https://github.com/dheiver2/mangaba-vscode/blob/main/CHANGELOG.md">Changelog</a></p>
+    <p><strong>3. Adicione a chave do Router.</strong> Clique na <strong>engrenagem ⚙</strong> do chat, escolha <em>Router key</em> e cole a sua chave <code>mr-…</code> de <a href="https://mangabarouter.store">mangabarouter.store</a>.</p>
+    <p><strong>4. Crie algo.</strong> Abra uma pasta, ative o <strong>⚡ Agent</strong> e descreva o seu app.</p>
+    <p style="margin-top:18px"><a href="https://github.com/dheiver2/mangaba-vscode#readme">Documentação completa</a> · <a href="https://github.com/dheiver2/mangaba-vscode/blob/main/CHANGELOG.md">Histórico de mudanças</a></p>
   </div>
 </div>
 
 <footer>
   <div class="wrap">
-    MIT License · <a href="https://github.com/dheiver2/mangaba-vscode">dheiver2/mangaba-vscode</a> ·
+    Licença MIT · <a href="https://github.com/dheiver2/mangaba-vscode">dheiver2/mangaba-vscode</a> ·
     <a href="https://dheiver2.github.io/mangaba-vscode/">dheiver2.github.io/mangaba-vscode</a>
   </div>
 </footer>
