@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -10,7 +10,7 @@
 <meta property="og:image" content="https://dheiver2.github.io/mangaba-vscode/assets/demo.gif">
 <script>
   (function () {
-    var t = 'dark';
+    var t = 'light';
     try { var v = localStorage.getItem('mangaba-theme'); if (v === 'light' || v === 'dark') t = v; } catch (e) {}
     document.documentElement.setAttribute('data-theme', t);
   })();
@@ -20,14 +20,14 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
-  :root, html[data-theme="dark"] {
+  html[data-theme="dark"] {
     --bg: #171412; --surface: #1F1B18; --hover: #2E2823; --active: #3A322C; --border: #2E2823;
     --text: #F5EFEA; --muted: #A89C92;
     --action: #F97518; --action-hover: #C25B11; --on-action: #1E0D01; --on-action-hover: #fff;
     --link: #FDBA8C; --shadow: rgba(0, 0, 0, 0.5);
     color-scheme: dark;
   }
-  html[data-theme="light"] {
+  :root, html[data-theme="light"] {
     --bg: #FFFFFF; --surface: #F5F7F3; --hover: #EEF2EA; --active: #E2E6DE; --border: #E2E6DE;
     --text: #1B1F1A; --muted: #5E665C;
     --action: #1F6B45; --action-hover: #17523A; --on-action: #FFFFFF; --on-action-hover: #FFFFFF;
