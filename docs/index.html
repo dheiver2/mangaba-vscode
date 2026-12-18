@@ -43,6 +43,9 @@
     -webkit-font-smoothing: antialiased;
   }
   .wrap { max-width: 880px; margin: 0 auto; padding: 0 24px; }
+  .video-frame { width: 100%; display: block; border-radius: 14px; border: 1px solid var(--border); background: #000; aspect-ratio: 16/9; }
+  .video-sec { padding: 8px 0 56px; }
+  .video-sec h2 { text-align: center; color: var(--text); font-size: 28px; margin-bottom: 20px; }
   header.hero {
     padding: 72px 0 48px;
     text-align: center;
@@ -213,6 +216,13 @@
     <img src="assets/demo.gif" alt="Mangaba AI chat replying with a markdown table and a code block" style="max-width:380px;width:100%;margin-top:40px;border-radius:14px;box-shadow:0 20px 50px var(--shadow);">
   </div>
 </header>
+
+<section class="video-sec" id="video">
+  <div class="wrap">
+    <h2>See it in 32 seconds</h2>
+    <video class="video-frame" controls preload="none" playsinline poster="assets/mangaba-vscode-commercial-capa.jpg" src="assets/mangaba-vscode-commercial.mp4"></video>
+  </div>
+</section>
 
 <section class="features">
   <div class="wrap">
