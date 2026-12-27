@@ -7,7 +7,7 @@ const shared = {
   bundle: true,
   platform: 'node',
   target: 'node18',
-  external: ['vscode', '@xenova/transformers', 'onnxruntime-node', 'sharp'],
+  external: ['vscode', '@huggingface/transformers', 'onnxruntime-node', 'sharp'],
   sourcemap: !production,
   minify: production,
   logLevel: 'info',

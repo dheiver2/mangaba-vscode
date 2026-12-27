@@ -8,9 +8,9 @@ let extractorPromise: Promise<(t: string, o: object) => Promise<{ data: Float32A
 async function getExtractor() {
   if (!extractorPromise) {
     extractorPromise = (async () => {
-      let mod: typeof import('@xenova/transformers')
+      let mod: typeof import('@huggingface/transformers')
       try {
-        mod = await import('@xenova/transformers')
+        mod = await import('@huggingface/transformers')
       } catch {
         throw new Error(
           'Local RAG (transformers.js) is not included in this build. ' +

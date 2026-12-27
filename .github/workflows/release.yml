@@ -34,7 +34,7 @@ jobs:
           target="${{ matrix.target }}"
           os_part="${target%-*}"
           arch_part="${target##*-}"
-          dir="node_modules/onnxruntime-node/bin/napi-v3"
+          dir="$(ls -d node_modules/onnxruntime-node/bin/napi-v* | head -1)"
           for os in linux darwin win32; do
             for arch in x64 arm64; do
               if [ "$os" != "$os_part" ] || [ "$arch" != "$arch_part" ]; then
