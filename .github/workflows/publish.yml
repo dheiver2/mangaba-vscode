@@ -49,7 +49,7 @@ jobs:
           target="${{ matrix.target }}"
           os_part="${target%-*}"
           arch_part="${target##*-}"
-          dir="node_modules/onnxruntime-node/bin/napi-v3"
+          dir="$(ls -d node_modules/onnxruntime-node/bin/napi-v* | head -1)"
           for os in linux darwin win32; do
             for arch in x64 arm64; do
               if [ "$os" != "$os_part" ] || [ "$arch" != "$arch_part" ]; then
@@ -88,7 +88,7 @@ jobs:
       # use mangaba.embeddingsBackend=ollama (o código já trata a ausência com
       # uma mensagem amigável). Sem isso o publish carregava ~85MB à toa.
       - name: Remover deps de RAG local (usa Ollama nesta build)
-        run: rm -rf node_modules/onnxruntime-node node_modules/@xenova
+        run: rm -rf node_modules/onnxruntime-node node_modules/@huggingface
       - name: Publish (universal, leve)
         if: ${{ env.VSCE_PAT != '' }}
         env:

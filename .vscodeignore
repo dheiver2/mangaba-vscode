@@ -19,3 +19,8 @@ node_modules/onnxruntime-web/**
 node_modules/onnx-proto/**
 node_modules/protobufjs/**
 node_modules/@protobufjs/**
+
+# Landing do GitHub Pages (vídeo de 4,6 MB) não vai no pacote.
+docs/**
+# Cache de modelos baixados localmente (transformers.js) nunca vai no pacote.
+node_modules/**/.cache/**

@@ -3,6 +3,19 @@
 All notable changes to **Mangaba AI for VS Code** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.16.3] - 2026-12-27
+
+Dependency audit: `npm audit` now reports 0 vulnerabilities (it reported 7: 5 high, 2 moderate).
+
+### Security
+- **Local RAG moved to `@huggingface/transformers` 4.** The old `@xenova/transformers` 2.x pulled in `protobufjs` with a code-injection flaw and a `sharp`/libvips build with known CVEs. Same embedding model (all-MiniLM-L6-v2), same 384-dimension vectors, so existing indexes stay valid.
+- **`sharp` pinned to 0.35.6** (patched libvips) through `overrides`.
+- **Build tools updated:** esbuild 0.28 (the dev server could be read by any website) and tsx.
+- **CI now fails on any high-severity finding** instead of only warning.
+
+### Changed
+- onnxruntime-node 1.30 (binaries moved to `bin/napi-v6`); the release workflows find the folder on their own.
+
 ## [0.16.2] - 2026-12-13
 
 A code review found 12 problems; all are fixed here.

@@ -28,7 +28,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - name: Remover deps de RAG local (usa Ollama nesta build)
-        run: rm -rf node_modules/onnxruntime-node node_modules/@xenova
+        run: rm -rf node_modules/onnxruntime-node node_modules/@huggingface
       - name: Publish (universal, leve)
         if: ${{ env.OVSX_PAT != '' }}
         env:
